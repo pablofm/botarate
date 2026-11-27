@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .forms import ClaseForm, CursoForm
-from .models import Alumno, Clase, Curso, DíaSemana, Matrícula
+from .models import Alumno, Clase, Curso, DíaSemana, Matrícula, Sesión
 
 
 class MatrículaInline(admin.TabularInline):
@@ -12,6 +12,14 @@ class MatrículaInline(admin.TabularInline):
     verbose_name = 'alumna'
     verbose_name_plural = 'alumnas'
     autocomplete_fields = ('alumno',)
+    extra = 1
+
+
+class SesiónInline(admin.TabularInline):
+    """Las fechas de un curso puntual, cada una con su horario."""
+
+    model = Sesión
+    fields = ('fecha', 'hora_inicio', 'hora_fin')
     extra = 1
 
 
@@ -41,16 +49,30 @@ class DíaSemanaFilter(admin.SimpleListFilter):
 @admin.register(Curso)
 class CursoAdmin(admin.ModelAdmin):
     form = CursoForm
-    list_display = ('nombre', 'días_semana_display', 'hora_inicio', 'hora_fin',
+    list_display = ('nombre', 'tipo', 'periodo_display', 'horario_display',
                     'profesor_principal', 'total_alumnos')
-    list_filter = (DíaSemanaFilter, 'profesor_principal', 'profesores_sustitutos')
+    list_filter = ('tipo', DíaSemanaFilter, 'profesor_principal', 'profesores_sustitutos')
     search_fields = ('nombre',)
     filter_horizontal = ('profesores_sustitutos',)
-    inlines = [MatrículaInline]
+    fieldsets = [
+        (None, {'fields': ('nombre', 'tipo', 'profesor_principal', 'profesores_sustitutos')}),
+        ('Curso anual', {
+            'fields': ('mes_inicio', 'mes_fin', 'días_semana', 'hora_inicio', 'hora_fin'),
+            'description': 'Solo para los cursos anuales. Las fechas de los puntuales van en sus sesiones, más abajo.',
+        }),
+    ]
+    inlines = [SesiónInline, MatrículaInline]
 
-    @admin.display(description='Días')
-    def días_semana_display(self, curso):
-        return curso.días_semana_display
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('sesiones')
+
+    @admin.display(description='Periodo')
+    def periodo_display(self, curso):
+        return curso.periodo_display
+
+    @admin.display(description='Horario')
+    def horario_display(self, curso):
+        return curso.horario_display
 
     @admin.display(description='Alumnos')
     def total_alumnos(self, curso):

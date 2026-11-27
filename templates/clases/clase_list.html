@@ -17,7 +17,7 @@
                 <th scope="col" class="text-nowrap">Duración</th>
                 <th scope="col" class="w-100">Asistentes</th>
                 <th scope="col" class="text-center"><span class="visually-hidden">Reporte</span></th>
-                {% if es_administración %}
+                {% if user.junta_directiva %}
                 <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
                 {% endif %}
             </tr>
@@ -69,7 +69,7 @@
                     </span>
                     {% endif %}
                 </td>
-                {% if es_administración %}
+                {% if user.junta_directiva %}
                 <td class="text-end text-nowrap">
                     <a class="btn btn-sm btn-outline-primary"
                        href="{% url 'clase_editar' clase.pk %}"
@@ -92,7 +92,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="{% if es_administración %}6{% else %}5{% endif %}" class="text-body-secondary">Todavía no hay clases registradas.</td>
+                <td colspan="{% if user.junta_directiva %}6{% else %}5{% endif %}" class="text-body-secondary">Todavía no hay clases registradas.</td>
             </tr>
             {% endfor %}
         </tbody>

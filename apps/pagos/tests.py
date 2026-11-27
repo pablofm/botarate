@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from apps.clases.models import Alumno, Curso, DíaSemana, Matrícula
+from apps.clases.models import Alumno, Curso, DíaSemana, Matrícula, Sesión, TipoCurso
 from apps.socios.models import Socio
 
 from .context_processors import matrículas_por_pagar
@@ -18,16 +18,20 @@ class PagoTests(TestCase):
     def setUpTestData(cls):
         User = get_user_model()
         cls.administrativo = User.objects.create_user(
-            email='admin@botarate.es', password='x', is_active=True, is_staff=True)
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
         cls.profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
         cls.curso = Curso.objects.create(
             nombre='Bufón',
+            mes_inicio=datetime.date(2026, 9, 1),
+            mes_fin=datetime.date(2027, 6, 1),
             días_semana=[DíaSemana.MIÉRCOLES],
             hora_inicio=datetime.time(19, 45),
             hora_fin=datetime.time(21, 15),
             profesor_principal=cls.profesor)
         cls.otro_curso = Curso.objects.create(
             nombre='Melodrama',
+            mes_inicio=datetime.date(2026, 9, 1),
+            mes_fin=datetime.date(2027, 6, 1),
             días_semana=[DíaSemana.VIERNES],
             hora_inicio=datetime.time(18, 0),
             hora_fin=datetime.time(19, 30),
@@ -43,7 +47,8 @@ class PagoTests(TestCase):
 
     def datos(self, **cambios):
         return {
-            'matrícula': self.matrícula.pk,
+            'alumno': self.alumna.pk,
+            'curso': self.curso.pk,
             'modalidad': Modalidad.MENSUAL,
             'desde': '2026-10-01',
             'importe': '45.00',
@@ -121,7 +126,29 @@ class PagoTests(TestCase):
     def test_solo_se_cobra_a_matriculadas_en_ese_curso(self):
         formulario = self.client.get(reverse('pago_nuevo')).context['form']
 
-        self.assertQuerySetEqual(formulario.fields['matrícula'].queryset, [self.matrícula])
+        self.assertQuerySetEqual(formulario.fields['alumno'].queryset, [self.alumna])
+        self.assertQuerySetEqual(formulario.fields['curso'].queryset, [self.curso])
+
+    def test_el_curso_se_limita_a_los_de_la_alumna_elegida(self):
+        otra = Alumno.objects.create(socio=Socio.objects.create(
+            nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com'))
+        otra.cursos.add(self.otro_curso)
+
+        respuesta = self.client.get(reverse('pago_nuevo'))
+
+        self.assertEqual(respuesta.context['form'].cursos_por_alumna,
+                         {self.alumna.pk: [self.curso.pk], otra.pk: [self.otro_curso.pk]})
+        self.assertContains(respuesta, 'id="cursos-por-alumna"')
+
+    def test_no_se_cobra_un_curso_al_que_la_alumna_no_va(self):
+        otra = Alumno.objects.create(socio=Socio.objects.create(
+            nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com'))
+        otra.cursos.add(self.otro_curso)
+
+        respuesta = self.client.post(reverse('pago_nuevo'), self.datos(curso=self.otro_curso.pk))
+
+        self.assertFormError(respuesta.context['form'], 'curso', 'Ana Ruiz no está matriculada en Melodrama.')
+        self.assertFalse(Pago.objects.exists())
 
     def test_rechaza_un_importe_de_cero(self):
         respuesta = self.client.post(reverse('pago_nuevo'), self.datos(importe='0'))
@@ -138,7 +165,7 @@ class PagoTests(TestCase):
         formulario = self.client.get(
             reverse('pago_nuevo'), {'alumno': self.alumna.pk, 'curso': self.curso.pk}).context['form']
 
-        self.assertEqual(formulario.initial['matrícula'], self.matrícula)
+        self.assertEqual((formulario.initial['alumno'], formulario.initial['curso']), (self.alumna.pk, self.curso.pk))
 
     def test_el_pago_se_conserva_aunque_se_desmatricule(self):
         self.client.post(reverse('pago_nuevo'), self.datos())
@@ -208,7 +235,8 @@ class PagoTests(TestCase):
         self.client.post(reverse('pago_nuevo'), self.datos())
         pago = Pago.objects.get()
         editar = reverse('pago_editar', args=[pago.pk])
-        self.assertEqual(self.client.get(editar).context['form'].initial['matrícula'], self.matrícula)
+        formulario = self.client.get(editar).context['form']
+        self.assertEqual((formulario.initial['alumno'], formulario.initial['curso']), (self.alumna.pk, self.curso.pk))
 
         respuesta = self.client.post(editar, self.datos(importe='50.00', recibo_enviado='on'))
 
@@ -224,10 +252,12 @@ class PagoTests(TestCase):
         pago = Pago.objects.get()
         self.client.post(reverse('alumno_desmatricular', args=[self.curso.pk, self.alumna.pk]))
         editar = reverse('pago_editar', args=[pago.pk])
-        self.assertNotIn('matrícula', self.client.get(editar).context['form'].fields)
+        campos = self.client.get(editar).context['form'].fields
+        self.assertNotIn('alumno', campos)
+        self.assertNotIn('curso', campos)
 
         datos = self.datos(recibo_enviado='on')
-        del datos['matrícula']
+        del datos['alumno'], datos['curso']
         self.assertRedirects(self.client.post(editar, datos), reverse('pagos'))
 
         pago.refresh_from_db()
@@ -249,13 +279,17 @@ class AvisoDePagosTests(TestCase):
     def setUpTestData(cls):
         User = get_user_model()
         cls.administrativo = User.objects.create_user(
-            email='admin@botarate.es', password='x', is_active=True, is_staff=True)
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
         cls.profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
         cls.curso = Curso.objects.create(
             nombre='Bufón', días_semana=[DíaSemana.MIÉRCOLES], hora_inicio=datetime.time(19, 45),
+            mes_inicio=datetime.date(2026, 9, 1),
+            mes_fin=datetime.date(2027, 6, 1),
             hora_fin=datetime.time(21, 15), profesor_principal=cls.profesor)
         cls.otro_curso = Curso.objects.create(
             nombre='Melodrama', días_semana=[DíaSemana.VIERNES], hora_inicio=datetime.time(18, 0),
+            mes_inicio=datetime.date(2026, 9, 1),
+            mes_fin=datetime.date(2027, 6, 1),
             hora_fin=datetime.time(19, 30), profesor_principal=cls.profesor)
         socia = Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
@@ -335,3 +369,86 @@ class AvisoDePagosTests(TestCase):
     def test_el_profesorado_no_ve_los_pagos(self):
         self.client.force_login(self.profesor)
         self.assertNotContains(self.client.get(reverse('dashboard')), 'Ana Ruiz')
+
+
+class PagoDeCursoPuntualTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.administrativo = User.objects.create_user(
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
+        profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
+        cls.anual = Curso.objects.create(
+            nombre='Bufón', mes_inicio=datetime.date(2026, 9, 1), mes_fin=datetime.date(2027, 6, 1),
+            días_semana=[DíaSemana.MIÉRCOLES], hora_inicio=datetime.time(19, 45),
+            hora_fin=datetime.time(21, 15), profesor_principal=profesor)
+        cls.puntual = Curso.objects.create(
+            nombre='Taller de máscaras', tipo=TipoCurso.PUNTUAL, profesor_principal=profesor)
+        for fecha in (datetime.date(2026, 11, 14), datetime.date(2026, 11, 28)):
+            Sesión.objects.create(curso=cls.puntual, fecha=fecha,
+                                  hora_inicio=datetime.time(10), hora_fin=datetime.time(14))
+        socia = Socio.objects.create(
+            nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
+        cls.alumna = Alumno.objects.create(socio=socia)
+        cls.alumna.cursos.add(cls.anual, cls.puntual)
+
+    def setUp(self):
+        self.client.force_login(self.administrativo)
+
+    def datos(self, curso, **cambios):
+        return {
+            'alumno': self.alumna.pk,
+            'curso': curso.pk,
+            'modalidad': Modalidad.PUNTUAL,
+            'desde': '',
+            'importe': '60.00',
+            'forma_pago': FormaPago.EFECTIVO,
+            'fecha': '2026-11-02',
+            **cambios,
+        }
+
+    def pagar(self, curso, modalidad, desde):
+        return Pago.objects.create(
+            alumno=self.alumna, curso=curso, modalidad=modalidad, desde=desde,
+            importe=Decimal('60'), forma_pago=FormaPago.EFECTIVO, registrado_por=self.administrativo)
+
+    def test_el_pago_único_cubre_el_curso_entero(self):
+        respuesta = self.client.post(reverse('pago_nuevo'), self.datos(self.puntual))
+
+        self.assertRedirects(respuesta, reverse('pagos'))
+        pago = Pago.objects.get()
+        self.assertEqual((pago.desde, pago.hasta), (datetime.date(2026, 11, 14), datetime.date(2026, 11, 28)))
+
+    def test_un_curso_puntual_no_se_paga_por_meses(self):
+        respuesta = self.client.post(
+            reverse('pago_nuevo'), self.datos(self.puntual, modalidad=Modalidad.MENSUAL, desde='2026-11-01'))
+
+        self.assertFormError(respuesta.context['form'], 'modalidad',
+                             'Taller de máscaras es un curso puntual: se paga con un pago único.')
+        self.assertFalse(Pago.objects.exists())
+
+    def test_un_curso_anual_no_admite_el_pago_único(self):
+        respuesta = self.client.post(reverse('pago_nuevo'), self.datos(self.anual))
+
+        self.assertFormError(respuesta.context['form'], 'modalidad',
+                             'Bufón es un curso anual: el pago único es para los puntuales.')
+        self.assertFalse(Pago.objects.exists())
+
+    def test_el_curso_anual_sigue_admitiendo_el_pago_anual(self):
+        respuesta = self.client.post(
+            reverse('pago_nuevo'), self.datos(self.anual, modalidad=Modalidad.ANUAL, desde='2026-09-01'))
+
+        self.assertRedirects(respuesta, reverse('pagos'))
+
+    def test_sin_el_pago_único_sale_sin_pagar_y_con_él_ya_no(self):
+        self.pagar(self.anual, Modalidad.ANUAL, datetime.date(2026, 9, 1))
+        # Mucho antes de que empiece y cuando ya se ha acabado: lo que cuenta es si lo ha pagado.
+        for hoy in (datetime.date(2026, 10, 1), datetime.date(2027, 3, 1)):
+            with self.subTest(hoy=hoy):
+                sin_pagar, por_pagar = matrículas_por_pagar(hoy)
+                self.assertEqual([p['matrícula'].curso for p in sin_pagar], [self.puntual])
+                self.assertEqual(por_pagar, [])
+
+        self.pagar(self.puntual, Modalidad.PUNTUAL, datetime.date(2026, 11, 14))
+
+        self.assertEqual(matrículas_por_pagar(datetime.date(2027, 3, 1)), ([], []))

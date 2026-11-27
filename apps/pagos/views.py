@@ -3,14 +3,14 @@ from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
-from apps.accounts.mixins import SoloAdministraciónMixin
+from apps.accounts.mixins import SoloJuntaDirectivaMixin
 from apps.clases.models import Matrícula
 
 from .forms import PagoForm
 from .models import Pago
 
 
-class PagoListView(SoloAdministraciónMixin, ListView):
+class PagoListView(SoloJuntaDirectivaMixin, ListView):
     model = Pago
     template_name = 'pagos/pago_list.html'
     context_object_name = 'pagos'
@@ -19,7 +19,7 @@ class PagoListView(SoloAdministraciónMixin, ListView):
         return super().get_queryset().select_related('alumno__socio', 'curso', 'registrado_por')
 
 
-class PagoCreateView(SoloAdministraciónMixin, CreateView):
+class PagoCreateView(SoloJuntaDirectivaMixin, CreateView):
     model = Pago
     form_class = PagoForm
     template_name = 'pagos/pago_form.html'
@@ -34,7 +34,7 @@ class PagoCreateView(SoloAdministraciónMixin, CreateView):
         if alumno and curso:
             matrícula = Matrícula.objects.filter(alumno=alumno, curso=curso).first()
             if matrícula:
-                initial['matrícula'] = matrícula
+                initial['alumno'], initial['curso'] = matrícula.alumno_id, matrícula.curso_id
         return initial
 
     def form_valid(self, form):
@@ -47,7 +47,7 @@ class PagoCreateView(SoloAdministraciónMixin, CreateView):
         return respuesta
 
 
-class PagoUpdateView(SoloAdministraciónMixin, UpdateView):
+class PagoUpdateView(SoloJuntaDirectivaMixin, UpdateView):
     """Corrige un pago ya registrado, o apunta que se le envió el recibo."""
 
     model = Pago
@@ -67,7 +67,7 @@ class PagoUpdateView(SoloAdministraciónMixin, UpdateView):
         return respuesta
 
 
-class PagoDeleteView(SoloAdministraciónMixin, DeleteView):
+class PagoDeleteView(SoloJuntaDirectivaMixin, DeleteView):
     """Borra un pago mal registrado, normalmente un duplicado."""
 
     model = Pago

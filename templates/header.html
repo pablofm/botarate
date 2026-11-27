@@ -24,7 +24,7 @@
                 <a class="nav-link" href="{% url 'calendario' %}">Calendario</a>
                 {% endif %}
             </li>
-            {% if es_administración %}
+            {% if user.junta_directiva %}
             <li class="nav-item">
                 <a class="nav-link{% if vista == 'pagos' %} active{% endif %}"
                    {% if vista == 'pagos' %}aria-current="page"{% endif %}
@@ -37,7 +37,6 @@
                 <a class="nav-link" href="{% url 'matriculas' %}">Matrículas</a>
                 {% endif %}
             </li>
-            {% if user.is_staff %}
             {% with ruta=request.resolver_match.route %}
             <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle{% if ruta|slice:':7' == 'ventas/' %} active{% endif %}"
@@ -56,7 +55,6 @@
                 </ul>
             </li>
             {% endwith %}
-            {% endif %}
             {% endif %}
         </ul>
         <div class="d-flex align-items-center gap-3">

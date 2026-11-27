@@ -1,15 +1,14 @@
 from django.db.models import F
 
-from apps.accounts.roles import es_staff
-
 from .models import Bebida, Camiseta
 
 
 def por_reponer(request):
     """El aviso de falta de stock va en el modal de avisos de la barra de navegación, así que se calcula en
     cualquier página: si falta cerveza, se ve también desde socias o el calendario."""
-    # Las ventas son cosa del staff: a nadie más le sirve el aviso.
-    if not es_staff(request.user):
+    # Las ventas son cosa de la junta directiva: a nadie más le sirve el aviso. Sin sesión
+    # el usuario es anónimo y no tiene el campo.
+    if not (request.user.is_authenticated and request.user.junta_directiva):
         return {}
     apartados = []
     for producto in (Bebida, Camiseta):

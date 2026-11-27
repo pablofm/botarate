@@ -1,0 +1,12 @@
+{% load django_bootstrap5 %}
+<tr>
+    <td>{% for campo in sesión.hidden_fields %}{{ campo }}{% endfor %}{% bootstrap_form_errors sesión type='non_fields' %}{% bootstrap_field sesión.fecha show_label=False wrapper_class='mb-0' %}</td>
+    <td>{% bootstrap_field sesión.hora_inicio show_label=False wrapper_class='mb-0' %}</td>
+    <td>{% bootstrap_field sesión.hora_fin show_label=False wrapper_class='mb-0' %}</td>
+    <td class="text-end">
+        <span class="d-none">{{ sesión.DELETE }}</span>
+        <button type="button" class="btn btn-sm btn-link link-danger quitar-sesión" aria-label="Quitar esta sesión">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+    </td>
+</tr>

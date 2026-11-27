@@ -21,10 +21,19 @@
             {% csrf_token %}
             {% bootstrap_form_errors form type='non_fields' %}
             <div class="row">
-                {% for campo in form %}
-                <div class="col-md-6 col-lg-{% cycle 2 4 2 4 %}" id="campo-{{ campo.name }}">{% bootstrap_field campo %}</div>
-                {% endfor %}
+                <div class="col-md-4 col-lg-2" id="campo-fecha">{% bootstrap_field form.fecha %}</div>
+                {% if 'alumno' in form.fields %}
+                <div class="col-md-8 col-lg-5" id="campo-alumno">{% bootstrap_field form.alumno %}</div>
+                <div class="col-md-12 col-lg-5" id="campo-curso">{% bootstrap_field form.curso %}</div>
+                {% endif %}
             </div>
+            <div class="row">
+                <div class="col-md-6 col-lg-2" id="campo-importe">{% bootstrap_field form.importe %}</div>
+                <div class="col-md-6 col-lg-4" id="campo-forma_pago">{% bootstrap_field form.forma_pago %}</div>
+                <div class="col-md-6 col-lg-2" id="campo-modalidad">{% bootstrap_field form.modalidad %}</div>
+                <div class="col-md-6 col-lg-4" id="campo-desde">{% bootstrap_field form.desde %}</div>
+            </div>
+            {% bootstrap_field form.recibo_enviado %}
             <button class="btn btn-primary" type="submit">{% if object %}Guardar cambios{% else %}Registrar pago{% endif %}</button>
             <a class="btn btn-link" href="{% url 'pagos' %}">Cancelar</a>
         </form>
@@ -34,6 +43,7 @@
 
 {% block scripts %}
 {{ form.media }}
+{% if 'alumno' in form.fields %}{{ form.cursos_por_alumna|json_script:'cursos-por-alumna' }}{% endif %}
 <script>
     // Los cursos no tienen precio: el recuadro repite, bien a la vista, el importe que se escribe.
     (function () {
@@ -50,13 +60,41 @@
         actualizar();
     })();
 
-    // La clase suelta cubre el día del pago: el mes no hace falta.
+    // El curso se elige entre aquellos en los que está matriculada la alumna elegida.
+    (function () {
+        const alumna = document.getElementById('id_alumno');
+        const curso = document.getElementById('id_curso');
+        if (!alumna || !curso) return;
+        const cursosPorAlumna = JSON.parse(document.getElementById('cursos-por-alumna').textContent);
+        const vacía = curso.options[0];
+        const todos = Array.from(curso.options).slice(1);
+
+        function actualizar() {
+            const elegido = curso.value;
+            const suyos = cursosPorAlumna[alumna.value] || [];
+            const opciones = todos.filter(opción => suyos.includes(Number(opción.value)));
+            vacía.textContent = alumna.value ? 'Elige un curso' : 'Elige antes una alumna';
+            curso.replaceChildren(vacía, ...opciones);
+            curso.disabled = !alumna.value;
+            // Si solo va a un curso no hay nada que elegir; si ya había uno elegido y es suyo, se queda.
+            if (opciones.length === 1) {
+                curso.value = opciones[0].value;
+            } else {
+                curso.value = opciones.some(opción => opción.value === elegido) ? elegido : '';
+            }
+        }
+
+        alumna.addEventListener('change', actualizar);
+        actualizar();
+    })();
+
+    // La clase suelta cubre el día del pago, y el pago único, el curso puntual entero: el mes no hace falta.
     (function () {
         const modalidad = document.getElementById('id_modalidad');
         const desde = document.getElementById('campo-desde');
 
         function actualizar() {
-            desde.hidden = modalidad.querySelector('input:checked')?.value === 'CLASE';
+            desde.hidden = ['CLASE', 'PUNTUAL'].includes(modalidad.querySelector('input:checked')?.value);
         }
 
         modalidad.addEventListener('change', actualizar);

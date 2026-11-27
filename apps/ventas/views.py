@@ -5,14 +5,14 @@ from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, ListView, RedirectView, UpdateView
 
-from apps.accounts.mixins import SoloStaffMixin
+from apps.accounts.mixins import SoloJuntaDirectivaMixin
 
 from .forms import (
     BebidaForm, CategoríaBebidaForm, StockBebidaForm, StockCamisetaForm, VentaBebidaForm, VentaCamisetaForm)
 from .models import Bebida, Camiseta, CategoríaBebida, StockBebida, StockCamiseta, VentaBebida, VentaCamiseta
 
 
-class ApartadoMixin(SoloStaffMixin):
+class ApartadoMixin(SoloJuntaDirectivaMixin):
     """Las ventas se dividen en apartados (el ambigú, las camisetas), cada uno con su
     producto. El aviso de lo que hay que comprar no es cosa suya: sale en todas las
     páginas (ventas.context_processors.por_reponer)."""
@@ -42,7 +42,7 @@ class CamisetasMixin(ApartadoMixin):
     portada = 'ventas_camisetas'
 
 
-class PortadaVentasView(SoloStaffMixin, RedirectView):
+class PortadaVentasView(SoloJuntaDirectivaMixin, RedirectView):
     """La portada de ventas es la del ambigú."""
 
     pattern_name = 'ventas_bebidas'
@@ -80,7 +80,7 @@ class RegistradoPorMixin:
         return super().form_valid(form)
 
 
-class EliminarMixin(SoloStaffMixin):
+class EliminarMixin(SoloJuntaDirectivaMixin):
     # Se confirma en el diálogo del listado, así que no hay página propia que servir por GET.
     http_method_names = ['post']
     sección = ''

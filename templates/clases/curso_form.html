@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+{% load django_bootstrap5 %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Inicio</a></li>
+{% if object %}
+<li class="breadcrumb-item"><a href="{% url 'curso_detalle' object.pk %}">{{ object.nombre }}</a></li>
+<li class="breadcrumb-item active" aria-current="page">Editar curso</li>
+{% else %}
+<li class="breadcrumb-item active" aria-current="page">Nuevo curso</li>
+{% endif %}
+{% endblock breadcrumb %}
+
+{% block content %}
+<h1 class="h3 mb-4">{% if object %}Editar {{ object.nombre }}{% else %}Nuevo curso{% endif %}</h1>
+
+<div class="row">
+    <div class="col">
+        {% include "campos_obligatorios.html" %}
+        <form method="POST" novalidate>
+            {% csrf_token %}
+            {% bootstrap_form_errors form type='non_fields' %}
+            <div class="row">
+                <div class="col-md-6 col-lg-4" id="campo-nombre">{% bootstrap_field form.nombre %}</div>
+                <div class="col-md-6 col-lg-2" id="campo-tipo">{% bootstrap_field form.tipo %}</div>
+                <div class="col-md-6 col-lg-3" id="campo-profesor_principal" data-profesor-externo="{{ form.profesor_externo_pk }}">
+                    {% bootstrap_field form.profesor_principal %}
+                    <div id="campo-nombre_profesor_externo">{% bootstrap_field form.nombre_profesor_externo %}</div>
+                </div>
+                <div class="col-md-6 col-lg-3" id="campo-profesores_sustitutos">{% bootstrap_field form.profesores_sustitutos %}</div>
+            </div>
+            {% if object %}
+            <div class="row">
+                <div class="col-12" id="campo-finalizado">{% bootstrap_field form.finalizado %}</div>
+            </div>
+            {% endif %}
+
+            <fieldset id="campos-anual" class="border rounded p-3 mb-3">
+                <legend class="h6 float-none w-auto px-2 mb-0">Fechas y horario del curso anual</legend>
+                <p class="form-text mt-0">Todos estos campos son obligatorios en un curso anual.</p>
+                <div class="row">
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.mes_inicio %}</div>
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.mes_fin %}</div>
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.hora_inicio %}</div>
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.hora_fin %}</div>
+                </div>
+                {% bootstrap_field form.días_semana %}
+            </fieldset>
+
+            <fieldset id="campos-puntual" class="border rounded p-3 mb-3">
+                <legend class="h6 float-none w-auto px-2 mb-0">Sesiones del curso puntual</legend>
+                <p class="form-text mt-0">Cada sesión con su día y su horario. Hace falta al menos una.</p>
+                {{ sesiones.management_form }}
+                {% for error in sesiones.non_form_errors %}
+                <div class="alert alert-danger py-2">{{ error }}</div>
+                {% endfor %}
+                <div class="table-responsive">
+                    <table class="table table-sm align-top mb-2">
+                        <thead>
+                            <tr>
+                                <th scope="col">Fecha</th>
+                                <th scope="col">Hora de inicio</th>
+                                <th scope="col">Hora de fin</th>
+                                <th scope="col"><span class="visually-hidden">Quitar</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="sesiones">
+                            {% for sesión in sesiones %}
+                            {% include "clases/sesion_fila.html" with sesión=sesión %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <template id="sesión-vacía">
+                    {% include "clases/sesion_fila.html" with sesión=sesiones.empty_form %}
+                </template>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="añadir-sesión">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Añadir sesión
+                </button>
+            </fieldset>
+
+            <button class="btn btn-primary" type="submit">{% if object %}Guardar cambios{% else %}Crear curso{% endif %}</button>
+            <a class="btn btn-link" href="{% if object %}{% url 'curso_detalle' object.pk %}{% else %}{% url 'dashboard' %}{% endif %}">Cancelar</a>
+        </form>
+    </div>
+</div>
+{% endblock content %}
+
+{% block scripts %}
+<script>
+    // Según el tipo, se enseñan los campos del anual o las sesiones del puntual.
+    (function () {
+        const tipo = document.getElementById('id_tipo');
+        const anual = document.getElementById('campos-anual');
+        const puntual = document.getElementById('campos-puntual');
+
+        function actualizar() {
+            const esPuntual = tipo.querySelector('input:checked')?.value === 'PUNTUAL';
+            anual.hidden = esPuntual;
+            puntual.hidden = !esPuntual;
+        }
+
+        tipo.addEventListener('change', actualizar);
+        actualizar();
+    })();
+
+    // El nombre de quien da el curso solo se pide si el profesor principal es «Profesor externo».
+    (function () {
+        const profesor = document.getElementById('id_profesor_principal');
+        const externo = document.getElementById('campo-profesor_principal').dataset.profesorExterno;
+        const nombre = document.getElementById('campo-nombre_profesor_externo');
+
+        function actualizar() {
+            nombre.hidden = !externo || profesor.value !== externo;
+        }
+
+        profesor.addEventListener('change', actualizar);
+        actualizar();
+    })();
+
+    // Cada sesión nueva es una copia de la fila vacía con el siguiente número de formulario.
+    (function () {
+        const total = document.getElementById('id_sesiones-TOTAL_FORMS');
+        const filas = document.getElementById('sesiones');
+        const vacía = document.getElementById('sesión-vacía');
+
+        function añadir() {
+            const índice = total.value;
+            filas.insertAdjacentHTML('beforeend', vacía.innerHTML.replaceAll('__prefix__', índice));
+            total.value = Number(índice) + 1;
+            filas.lastElementChild.querySelector('input[type="date"]')?.focus();
+        }
+
+        document.getElementById('añadir-sesión').addEventListener('click', añadir);
+        filas.addEventListener('click', function (evento) {
+            const botón = evento.target.closest('.quitar-sesión');
+            if (!botón) return;
+            const fila = botón.closest('tr');
+            // Las ya guardadas se marcan para borrar; las nuevas basta con vaciarlas, que no cuentan.
+            fila.querySelectorAll('input[type="date"], input[type="time"]').forEach(campo => campo.value = '');
+            const borrar = fila.querySelector('input[name$="-DELETE"]');
+            if (borrar) borrar.checked = true;
+            fila.hidden = true;
+        });
+
+        if (!filas.children.length) añadir();
+    })();
+</script>
+{% endblock scripts %}

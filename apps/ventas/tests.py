@@ -138,7 +138,7 @@ class VistasAmbigúTests(TestCase):
     def setUpTestData(cls):
         User = get_user_model()
         cls.administrativo = User.objects.create_user(
-            email='admin@botarate.es', password='x', is_active=True, is_staff=True)
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
         cls.profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
         cls.cerveza = Bebida.objects.get(nombre='Cerveza con alcohol')
         cls.zumos = CategoríaBebida.objects.create(nombre='Zumos')
@@ -153,8 +153,8 @@ class VistasAmbigúTests(TestCase):
             with self.subTest(vista=vista):
                 self.assertEqual(self.client.get(reverse(vista)).status_code, 403)
 
-    def test_las_ventas_son_solo_del_staff(self):
-        """Ni siquiera un superusuario entra si no es staff: ni en el ambigú ni en las camisetas."""
+    def test_las_ventas_son_solo_de_la_junta_directiva(self):
+        """Ni siquiera un superusuario entra si no es de la junta: ni en el ambigú ni en las camisetas."""
         superusuario = get_user_model().objects.create_user(
             email='super@botarate.es', password='x', is_active=True, is_superuser=True)
         Bebida.objects.create(categoría=self.zumos, nombre='Zumo de piña', precio_venta=Decimal('2'), stock_mínimo=6)
@@ -448,7 +448,7 @@ class VistasCamisetasTests(TestCase):
         Camiseta.objects.all().delete()
         User = get_user_model()
         cls.administrativo = User.objects.create_user(
-            email='admin@botarate.es', password='x', is_active=True, is_staff=True)
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
         cls.profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
         cls.camiseta = Camiseta.objects.create(
             corte=Corte.HOMBRE, talla=Talla.XL, precio_compra=Decimal('6.50'), precio_venta=Decimal('15'),

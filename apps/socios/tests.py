@@ -162,7 +162,8 @@ class OrdenSociosTests(TestCase):
                 fecha_alta=datetime.datetime(2026, 9, día, tzinfo=datetime.timezone.utc))
 
         horario = {'días_semana': [DíaSemana.LUNES], 'hora_inicio': datetime.time(18, 0),
-                   'hora_fin': datetime.time(20, 0), 'profesor_principal': cls.profesor}
+                   'hora_fin': datetime.time(20, 0), 'profesor_principal': cls.profesor,
+                   'mes_inicio': datetime.date(2026, 9, 1), 'mes_fin': datetime.date(2027, 6, 1)}
         acrobacia = Curso.objects.create(nombre='Acrobacia', **horario)
         clown = Curso.objects.create(nombre='Clown', **horario)
         Alumno.objects.create(socio=cls.zoe).cursos.set([acrobacia, clown])
@@ -441,14 +442,15 @@ class CursosEnLaFichaTests(TestCase):
     def setUpTestData(cls):
         User = get_user_model()
         cls.administrativo = User.objects.create_user(
-            email='admin@botarate.es', password='x', is_active=True, is_staff=True)
+            email='admin@botarate.es', password='x', is_active=True, is_staff=True, junta_directiva=True)
         cls.profesor = User.objects.create_user(email='profe@botarate.es', password='x', is_active=True)
         cls.socia = Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
         cls.acrobacia, cls.esgrima, cls.clown = (
             Curso.objects.create(
                 nombre=nombre, días_semana=[DíaSemana.LUNES], hora_inicio=datetime.time(18, 0),
-                hora_fin=datetime.time(19, 30), profesor_principal=cls.profesor)
+                hora_fin=datetime.time(19, 30), profesor_principal=cls.profesor,
+                mes_inicio=datetime.date(2026, 9, 1), mes_fin=datetime.date(2027, 6, 1))
             for nombre in ('Acrobacia', 'Esgrima escénica', 'Clown'))
         alumna = Alumno.objects.create(socio=cls.socia)
         alumna.cursos.add(cls.acrobacia, cls.esgrima)

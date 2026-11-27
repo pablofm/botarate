@@ -116,8 +116,11 @@ class SocioUpdateView(SuccessMessageMixin, UpdateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['matrículas'] = Matrícula.objects.filter(alumno__socio=self.object).select_related('curso').order_by(
-            'curso__días_semana', 'curso__hora_inicio', 'curso__nombre')
+        context['matrículas'] = (
+            Matrícula.objects.filter(alumno__socio=self.object)
+            .select_related('curso')
+            .prefetch_related('curso__sesiones')
+            .order_by('curso__días_semana', 'curso__hora_inicio', 'curso__nombre'))
         return context
 
     def get_success_url(self):

@@ -10,6 +10,8 @@ class BotarateUser(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)
+    es_profesor = models.BooleanField('es profesor', default=False)
+    junta_directiva = models.BooleanField('junta directiva', default=False)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []

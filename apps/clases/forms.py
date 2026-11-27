@@ -1,26 +1,84 @@
 from bootstrap_datepicker_plus.widgets import DateTimePickerInput
 from django import forms
+from django.contrib.auth import get_user_model
+from django.db.models import Q
 
 from apps.socios.forms import SocioChoiceField
 from apps.socios.models import Socio
 
-from .models import Alumno, Clase, Curso, DíaSemana, Matrícula
+from .models import PROFESOR_EXTERNO_EMAIL, Alumno, Clase, Curso, DíaSemana, Matrícula, Sesión
+
+
+class MesInput(forms.DateInput):
+    """Se elige el mes y el año; el modelo lo guarda como el día 1."""
+
+    input_type = 'month'
+
+    def __init__(self):
+        super().__init__(format='%Y-%m', attrs={'placeholder': 'AAAA-MM'})
 
 
 class CursoForm(forms.ModelForm):
     días_semana = forms.TypedMultipleChoiceField(
         label='Días de la semana',
-        help_text='Días en los que se imparte el curso',
+        help_text=Curso._meta.get_field('días_semana').help_text,
         choices=DíaSemana,
         coerce=int,
+        required=False,
         widget=forms.CheckboxSelectMultiple)
+    mes_inicio = forms.DateField(
+        label='Mes de inicio', required=False, input_formats=['%Y-%m', '%Y-%m-%d'], widget=MesInput(),
+        help_text='Solo en los anuales.')
+    mes_fin = forms.DateField(
+        label='Mes de fin', required=False, input_formats=['%Y-%m', '%Y-%m-%d'], widget=MesInput(),
+        help_text='Solo en los anuales: el último mes en que hay clase.')
 
     class Meta:
         model = Curso
-        fields = '__all__'
+        fields = ['nombre', 'tipo', 'finalizado', 'profesor_principal', 'nombre_profesor_externo',
+                  'profesores_sustitutos',
+                  'mes_inicio', 'mes_fin', 'días_semana', 'hora_inicio', 'hora_fin']
+        widgets = {
+            'tipo': forms.RadioSelect,
+            'profesores_sustitutos': forms.CheckboxSelectMultiple,
+            'hora_inicio': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'hora_fin': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Todas las cuentas, también las que no se han activado: se crean inactivas hasta que
+        # su dueño pone contraseña, y un profesor puede dar clase sin entrar nunca a la aplicación.
+        profesorado = get_user_model().objects.order_by('nombre', 'email')
+        # Solo quien está marcado como profesor; pero los que ya tiene el curso se quedan en
+        # la lista aunque no lo estén, para poder seguir editándolo sin perderlos.
+        self.fields['profesor_principal'].queryset = profesorado.filter(
+            Q(es_profesor=True) | Q(pk=self.instance.profesor_principal_id))
+        sustitutos_actuales = self.instance.profesores_sustitutos.all() if self.instance.pk else []
+        self.fields['profesores_sustitutos'].queryset = profesorado.filter(
+            Q(es_profesor=True) | Q(pk__in=sustitutos_actuales))
+        self.fields['profesor_principal'].empty_label = 'Elige un profesor'
+        self.fields['nombre_profesor_externo'].label = 'Nombre'
+
+    @property
+    def profesor_externo_pk(self):
+        """Para enseñar el nombre solo cuando se elige el profesor externo."""
+        externo = get_user_model().objects.filter(email=PROFESOR_EXTERNO_EMAIL).first()
+        return externo.pk if externo else ''
 
     def clean_días_semana(self):
-        return sorted(set(self.cleaned_data['días_semana']))
+        return sorted(set(self.cleaned_data['días_semana'])) or None
+
+    def clean_tipo(self):
+        tipo = self.cleaned_data['tipo']
+        # Cada tipo se paga con sus modalidades: al cambiarlo, los pagos ya hechos dejarían
+        # de cuadrar y el aviso de pagos los daría por no pagados.
+        if self.instance.pk and tipo != self.instance.tipo and self.instance.pagos.exists():
+            raise forms.ValidationError(
+                'No se puede cambiar el tipo: el curso ya tiene pagos registrados, que se '
+                'hicieron con las modalidades de un curso '
+                f'{self.instance.get_tipo_display().lower()}.')
+        return tipo
 
     def clean(self):
         cleaned_data = super().clean()
@@ -30,6 +88,34 @@ class CursoForm(forms.ModelForm):
             raise forms.ValidationError(
                 f'{principal} ya es el profesor principal: los sustitutos han de ser otros.')
         return cleaned_data
+
+
+class SesiónForm(forms.ModelForm):
+    class Meta:
+        model = Sesión
+        fields = ['fecha', 'hora_inicio', 'hora_fin']
+        widgets = {
+            'fecha': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'hora_inicio': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'hora_fin': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+        }
+
+
+class BaseSesiónFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        # El curso ya trae el tipo elegido en el formulario, aunque aún no se haya guardado.
+        if not self.instance.es_puntual:
+            return
+        # Cuentan las ya guardadas aunque no se toquen, y las nuevas que se hayan rellenado.
+        sesiones = [form for form in self.forms
+                    if (form.instance.pk or form.has_changed()) and not self._should_delete_form(form)]
+        if not sesiones:
+            raise forms.ValidationError('Un curso puntual necesita al menos una sesión.')
+
+
+SesiónFormSet = forms.inlineformset_factory(
+    Curso, Sesión, form=SesiónForm, formset=BaseSesiónFormSet, extra=0, can_delete=True)
 
 
 class MatricularAlumnaForm(forms.Form):

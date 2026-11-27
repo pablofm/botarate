@@ -6,10 +6,28 @@
 {% endblock breadcrumb %}
 
 {% block content %}
-<h1 class="h3">{{ curso.nombre }}</h1>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+    <h1 class="h3">
+        {{ curso.nombre }}
+        {% if curso.finalizado %}<span class="badge rounded-pill text-bg-secondary fw-normal fs-6 align-middle">{{ curso.estado_display }}</span>{% endif %}
+    </h1>
+    {% if user.junta_directiva %}
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" href="{% url 'alumno_matricular' %}?curso={{ curso.pk }}">
+            <i class="bi bi-person-plus" aria-hidden="true"></i> Matricular alumna
+        </a>
+        <a class="btn btn-outline-primary" href="{% url 'curso_editar' curso.pk %}">
+            <i class="bi bi-pencil" aria-hidden="true"></i> Editar curso
+        </a>
+        <button type="button" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#eliminar-curso">
+            <i class="bi bi-trash" aria-hidden="true"></i> Eliminar curso
+        </button>
+    </div>
+    {% endif %}
+</div>
 <p class="text-body-secondary">
-    {{ curso.días_semana_display }}, de {{ curso.hora_inicio|time:'H:i' }} a {{ curso.hora_fin|time:'H:i' }},
-    con {{ curso.profesor_principal }}.
+    {% if curso.es_puntual %}Curso puntual{% else %}Curso anual{% endif %}. {{ curso.periodo_display }}.
+    {{ curso.horario_display|capfirst }}, con {{ curso.profesor_display }}.
     {% with sustitutos=curso.profesores_sustitutos.all %}
     {% if sustitutos %}
     Sustitutos: {% for profesor in sustitutos %}{{ profesor }}{% if not forloop.last %}, {% endif %}{% endfor %}.
@@ -18,12 +36,12 @@
 </p>
 
 <h2 class="h5 mt-4">Alumnas ({{ curso.matrículas.all|length }})</h2>
-<div class="table-responsive">
-    <table class="table table-hover align-middle">
+<div class="table-responsive col-lg-8 col-xl-6">
+    <table class="table table-sm table-hover align-middle">
         <thead>
             <tr>
                 <th scope="col" class="w-100">Nombre</th>
-                {% if es_administración %}
+                {% if user.junta_directiva %}
                 <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
                 {% endif %}
             </tr>
@@ -32,7 +50,7 @@
             {% for matrícula in curso.matrículas.all %}
             {% with alumno=matrícula.alumno %}
             <tr>
-                {% if es_administración %}
+                {% if user.junta_directiva %}
                 <td>
                     <a href="{% url 'matricula_editar' matrícula.pk %}">{{ alumno.socio.nombre }}</a>
                     {% if matrícula.exento_pago %}<span class="badge rounded-pill text-bg-light border fw-normal ms-1">exenta de pago</span>{% endif %}
@@ -40,13 +58,15 @@
                 {% else %}
                 <td>{{ alumno.socio.nombre }}</td>
                 {% endif %}
-                {% if es_administración %}
+                {% if user.junta_directiva %}
                 <td class="text-end">
                     <div class="d-flex justify-content-end gap-2">
+                        {% if user.junta_directiva %}
                         <a class="btn btn-sm btn-outline-primary text-nowrap"
                            href="{% url 'pago_nuevo' %}?alumno={{ alumno.pk }}&amp;curso={{ curso.pk }}">
                             Registrar pago
                         </a>
+                        {% endif %}
                         <button type="button"
                                 class="btn btn-sm btn-outline-danger text-nowrap"
                                 data-bs-toggle="modal"
@@ -60,15 +80,14 @@
             {% endwith %}
             {% empty %}
             <tr>
-                <td colspan="{% if es_administración %}2{% else %}1{% endif %}" class="text-body-secondary">Este curso todavía no tiene alumnas.</td>
+                <td colspan="{% if user.junta_directiva %}2{% else %}1{% endif %}" class="text-body-secondary">Este curso todavía no tiene alumnas.</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
 
-{% if es_administración %}
-<a class="btn btn-primary" href="{% url 'alumno_matricular' %}?curso={{ curso.pk }}">Matricular alumna</a>
+{% if user.junta_directiva %}
 
 {% for matrícula in curso.matrículas.all %}
 {% with alumno=matrícula.alumno %}
@@ -167,6 +186,81 @@
         </tbody>
     </table>
 </div>
+
+{% if user.junta_directiva %}
+{% with matrículas=curso.matrículas.all sesiones=curso.sesiones.all clases=curso.clases.all %}
+<div class="modal fade" id="eliminar-curso" tabindex="-1" aria-labelledby="eliminar-curso-título" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title h6" id="eliminar-curso-título">Eliminar {{ curso.nombre }}</h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                {% if pagos %}
+                <p class="text-danger fw-semibold">
+                    No se puede eliminar: tiene {{ pagos|length }} pago{{ pagos|length|pluralize }} registrado{{ pagos|length|pluralize }}.
+                    Los pagos no se borran con el curso; si de verdad sobran, elimínalos antes desde Pagos.
+                </p>
+                <h4 class="h6">Pagos ({{ pagos|length }})</h4>
+                <ul class="small">
+                    {% for pago in pagos %}
+                    <li>{{ pago.alumno }}: {{ pago.importe }} € ({{ pago.get_modalidad_display|lower }}), el {{ pago.fecha|date:'d/m/Y' }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="mb-2">Además, el curso tiene:</p>
+                {% else %}
+                <p>¿Seguro que quieres eliminar {{ curso.nombre }}? No se puede deshacer. Con el curso se borrará también:</p>
+                {% endif %}
+
+                <h4 class="h6">Matrículas ({{ matrículas|length }})</h4>
+                {% if matrículas %}
+                <ul class="small">
+                    {% for matrícula in matrículas %}
+                    <li>{{ matrícula.alumno.socio.nombre }}{% if matrícula.exento_pago %} (exenta de pago){% endif %}</li>
+                    {% endfor %}
+                </ul>
+                <p class="small text-body-secondary">Las alumnas siguen siendo socias; solo se borra su matrícula en este curso.</p>
+                {% else %}
+                <p class="small text-body-secondary">Ninguna.</p>
+                {% endif %}
+
+                {% if curso.es_puntual %}
+                <h4 class="h6">Sesiones ({{ sesiones|length }})</h4>
+                {% if sesiones %}
+                <ul class="small">
+                    {% for sesión in sesiones %}<li>{{ sesión }}</li>{% endfor %}
+                </ul>
+                {% else %}
+                <p class="small text-body-secondary">Ninguna.</p>
+                {% endif %}
+                {% endif %}
+
+                <h4 class="h6">Clases impartidas ({{ clases|length }}), con {{ total_asistencias }} asistencia{{ total_asistencias|pluralize }}</h4>
+                {% if clases %}
+                <ul class="small mb-0">
+                    {% for clase in clases %}
+                    <li>{{ clase.inicio|date:'d/m/Y H:i' }}, con {{ clase.profesor }}: {{ clase.asistentes.all|length }} asistente{{ clase.asistentes.all|length|pluralize }}{% if clase.reporte %} y reporte{% endif %}</li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="small text-body-secondary mb-0">Ninguna.</p>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancelar</button>
+                {% if not pagos %}
+                <form method="POST" action="{% url 'curso_eliminar' curso.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">Eliminar curso</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endwith %}
+{% endif %}
 
 {% for clase in curso.clases.all %}
 {% if clase.reporte %}

@@ -2,15 +2,16 @@ from django.contrib import messages
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Prefetch
+from django.db import transaction
+from django.db.models import Count, Prefetch, ProtectedError
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
-from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView, View
+from django.views.generic import CreateView, DeleteView, DetailView, FormView, ListView, UpdateView, View
 
-from apps.accounts.mixins import SoloAdministraciónMixin
+from apps.accounts.mixins import SoloJuntaDirectivaMixin
 
-from .forms import ClaseForm, MatricularAlumnaForm, TerminarClaseForm
+from .forms import ClaseForm, CursoForm, MatricularAlumnaForm, SesiónFormSet, TerminarClaseForm
 from .models import Alumno, Clase, Curso, Matrícula
 
 
@@ -20,12 +21,13 @@ class DashboardView(ListView):
     context_object_name = 'cursos'
 
     def get_queryset(self):
-        # El annotate() introduce un GROUP BY y Django descarta ahí el Meta.ordering
-        # del modelo, así que hay que repetirlo a mano.
+        # Primero los que están en curso y luego los finalizados; dentro de cada grupo, por
+        # nombre en orden alfabético, con anuales y puntuales mezclados.
         return (super().get_queryset()
                 .select_related('profesor_principal')
+                .prefetch_related('sesiones')
                 .annotate(total_alumnos=Count('alumnos'))
-                .order_by(*Curso._meta.ordering))
+                .order_by('finalizado', 'nombre'))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -37,7 +39,7 @@ class DashboardView(ListView):
         cursos = list(context['cursos'])
         for curso in cursos:
             curso.clase_abierta = abierta if abierta and abierta.curso_id == curso.pk else None
-            curso.puede_iniciar_clase = abierta is None and curso.pk in gestionables
+            curso.puede_iniciar_clase = abierta is None and curso.pk in gestionables and not curso.finalizado
 
         context['cursos'] = cursos
         return context
@@ -53,9 +55,89 @@ class CursoDetailView(DetailView):
         return (super().get_queryset()
                 .select_related('profesor_principal')
                 .prefetch_related(
+                    'sesiones',
                     Prefetch('matrículas', queryset=Matrícula.objects.select_related('alumno__socio').order_by(
                         'alumno__socio__nombre')),
                     Prefetch('clases', queryset=clases)))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.request.user.junta_directiva:
+            # Para el diálogo de eliminar: los pagos impiden borrar el curso, así que se enseñan.
+            context['pagos'] = self.object.pagos.select_related('alumno__socio')
+            context['total_asistencias'] = sum(len(clase.asistentes.all()) for clase in self.object.clases.all())
+        return context
+
+
+class CursoFormMixin(SoloJuntaDirectivaMixin):
+    """El formulario del curso con sus sesiones, que solo cuentan si el curso es puntual."""
+
+    model = Curso
+    form_class = CursoForm
+    template_name = 'clases/curso_form.html'
+
+    def get_formset(self):
+        return SesiónFormSet(self.request.POST or None, instance=self.object, prefix='sesiones')
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault('sesiones', self.get_formset())
+        return super().get_context_data(**kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        form = self.get_form()
+        sesiones = self.get_formset()
+        # Primero el curso: así las sesiones ya saben si es puntual. Un anual no las mira.
+        if form.is_valid() and (not form.instance.es_puntual or self._sesiones_válidas(sesiones, form)):
+            return self.form_valid(form, sesiones)
+        return self.render_to_response(self.get_context_data(form=form, sesiones=sesiones))
+
+    def _sesiones_válidas(self, sesiones, form):
+        sesiones.instance = form.instance
+        return sesiones.is_valid()
+
+    @transaction.atomic
+    def form_valid(self, form, sesiones):
+        self.object = form.save()
+        if self.object.es_puntual:
+            sesiones.instance = self.object
+            sesiones.save()
+        else:
+            # Si era puntual y pasa a anual, sus sesiones ya no pintan nada.
+            self.object.sesiones.all().delete()
+        messages.success(self.request, self.mensaje % self.object.nombre)
+        return redirect('curso_detalle', pk=self.object.pk)
+
+
+class CursoCreateView(CursoFormMixin, CreateView):
+    mensaje = 'Se ha creado el curso %s.'
+
+    def get_object(self, queryset=None):
+        return None
+
+
+class CursoUpdateView(CursoFormMixin, UpdateView):
+    mensaje = 'Se han guardado los cambios de %s.'
+
+
+class CursoDeleteView(SoloJuntaDirectivaMixin, DeleteView):
+    """Borra un curso con sus sesiones, matrículas y clases. Si tiene pagos, no se puede:
+    son dinero cobrado y han de quedar, así que primero habría que eliminarlos."""
+
+    model = Curso
+    success_url = reverse_lazy('dashboard')
+    # Se confirma en el diálogo de la ficha del curso, que lista todo lo que se borra con él.
+    http_method_names = ['post']
+
+    def form_valid(self, form):
+        curso = self.object
+        try:
+            respuesta = super().form_valid(form)
+        except ProtectedError:
+            messages.error(self.request, f'No se puede eliminar {curso.nombre}: tiene pagos registrados.')
+            return redirect('curso_detalle', pk=curso.pk)
+        messages.success(self.request, f'Se ha eliminado el curso {curso.nombre}.')
+        return respuesta
 
 
 class ClaseListView(ListView):
@@ -66,7 +148,7 @@ class ClaseListView(ListView):
     context_object_name = 'clases'
 
     def get_queryset(self):
-        # Los cursos gestionables son todos para la administración, así que este
+        # Los cursos gestionables son todos para la junta directiva, así que este
         # filtro solo acota de verdad al profesorado.
         return (super().get_queryset()
                 .filter(curso__in=Curso.objects.gestionables_por(self.request.user))
@@ -82,7 +164,7 @@ class ClaseListView(ListView):
         return context
 
 
-class ClaseUpdateView(SoloAdministraciónMixin, SuccessMessageMixin, UpdateView):
+class ClaseUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
     """Corrige los datos de una clase ya registrada: horas, asistentes, reporte."""
 
     model = Clase
@@ -99,7 +181,7 @@ class ClaseUpdateView(SoloAdministraciónMixin, SuccessMessageMixin, UpdateView)
 class ClaseDeleteView(UserPassesTestMixin, DeleteView):
     """Borra una clase ya terminada, normalmente una que se registró por error.
 
-    Solo la administración: el profesorado no puede borrar clases, ni siquiera las suyas.
+    Solo la junta directiva: el profesorado no puede borrar clases, ni siquiera las suyas.
     """
 
     model = Clase
@@ -123,7 +205,7 @@ class ClaseDeleteView(UserPassesTestMixin, DeleteView):
         return super().form_valid(form)
 
 
-class MatrículaListView(SoloAdministraciónMixin, ListView):
+class MatrículaListView(SoloJuntaDirectivaMixin, ListView):
     """Quién está matriculada en qué, una fila por matrícula."""
 
     model = Alumno
@@ -142,7 +224,7 @@ class MatrículaListView(SoloAdministraciónMixin, ListView):
                 .distinct())
 
 
-class MatricularAlumnaView(SoloAdministraciónMixin, FormView):
+class MatricularAlumnaView(SoloJuntaDirectivaMixin, FormView):
     """Matricula en un curso a alguien que ya es socia, eligiéndola de la lista."""
 
     form_class = MatricularAlumnaForm
@@ -165,7 +247,7 @@ class MatricularAlumnaView(SoloAdministraciónMixin, FormView):
         return reverse('curso_detalle', args=[self.curso.pk])
 
 
-class MatrículaUpdateView(SoloAdministraciónMixin, SuccessMessageMixin, UpdateView):
+class MatrículaUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
     """La matrícula de una alumna en un curso: de ella solo se cambia si está exenta de pago.
     Cambiar de curso es otra matrícula, y los datos personales son de la ficha de socia."""
 
@@ -185,7 +267,7 @@ class MatrículaUpdateView(SoloAdministraciónMixin, SuccessMessageMixin, Update
         return reverse('curso_detalle', args=[self.object.curso_id])
 
 
-class DesmatricularAlumnaView(SoloAdministraciónMixin, View):
+class DesmatricularAlumnaView(SoloJuntaDirectivaMixin, View):
     """Elimina la matrícula de una alumna en un curso, sin borrarla como socia."""
 
     def post(self, request, pk, alumno_pk):
@@ -204,6 +286,9 @@ class IniciarClaseView(View):
         curso = get_object_or_404(Curso, pk=pk)
         if not curso.gestionable_por(request.user):
             raise PermissionDenied
+        if curso.finalizado:
+            messages.error(request, f'{curso.nombre} está finalizado: ya no se pueden iniciar clases.')
+            return redirect('dashboard')
 
         abierta = Clase.objects.filter(profesor=request.user, fin__isnull=True).first()
         if abierta:
