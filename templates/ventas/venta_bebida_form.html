@@ -1,0 +1,116 @@
+{% extends 'ventas/form.html' %}
+{% load django_bootstrap5 %}
+
+{% block antes_del_formulario %}
+<div class="mb-4 p-3 border rounded text-center">
+    <div class="text-body-secondary">Importe de la venta</div>
+    <output id="importe-venta" class="d-block display-4 fw-semibold" aria-live="polite">—</output>
+</div>
+{% endblock antes_del_formulario %}
+
+{% block campos %}
+{% bootstrap_form_errors form type='non_fields' %}
+<div class="row">
+    <div class="col-md-6 col-lg-3">{% bootstrap_field form.fecha %}</div>
+    <div class="col-md-6 col-lg-6">{% bootstrap_field form.forma_pago %}</div>
+    <div class="col-md-6 col-lg-3">{% bootstrap_field form.tarifa %}</div>
+</div>
+
+<fieldset class="border rounded p-3 mb-3">
+    <legend class="h6 float-none w-auto px-2 mb-0">Bebidas vendidas</legend>
+    <p class="form-text mt-0">La fecha, la forma de pago y el precio de arriba valen para todas.</p>
+    {{ líneas.management_form }}
+    {% for error in líneas.non_form_errors %}
+    <div class="alert alert-danger py-2">{{ error }}</div>
+    {% endfor %}
+    <div class="table-responsive">
+        <table class="table table-sm align-top mb-2">
+            <thead>
+                <tr>
+                    <th scope="col">Bebida</th>
+                    <th scope="col" style="width: 8rem">Unidades</th>
+                    <th scope="col" class="text-end" style="width: 8rem">Importe</th>
+                    <th scope="col"><span class="visually-hidden">Quitar</span></th>
+                </tr>
+            </thead>
+            <tbody id="lineas">
+                {% for línea in líneas %}
+                {% include "ventas/venta_bebida_fila.html" with línea=línea %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <template id="línea-vacía">
+        {% include "ventas/venta_bebida_fila.html" with línea=líneas.empty_form %}
+    </template>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="añadir-línea">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> Añadir bebida
+    </button>
+</fieldset>
+{% endblock campos %}
+
+{% block scripts %}
+<script>
+    // Cada bebida nueva es una copia de la fila vacía con el siguiente número de formulario.
+    // El importe es la suma de todas las líneas, con la tarifa de socia (el PVP) o la de junta
+    // directiva, y gratis si es una invitación o merma. El que vale es el que calcula el servidor
+    // al guardar: el precio de junta de aquí es el de la última compra, y el del servidor, el del
+    // día de la venta.
+    (function () {
+        const total = document.getElementById('id_lineas-TOTAL_FORMS');
+        const filas = document.getElementById('lineas');
+        const vacía = document.getElementById('línea-vacía');
+        const formaPago = document.getElementById('id_forma_pago');
+        const tarifa = document.getElementById('id_tarifa');
+        const importe = document.getElementById('importe-venta');
+        const euros = new Intl.NumberFormat('es-ES', {style: 'currency', currency: 'EUR'});
+
+        // En céntimos, para que la coma flotante no deje importes como 0,30000000000000004.
+        function céntimosDe(fila) {
+            const opción = fila.querySelector('select')?.selectedOptions[0];
+            const junta = tarifa.querySelector('input:checked')?.value === 'JUNTA';
+            const precio = parseFloat(junta ? opción?.dataset.precioJunta : opción?.dataset.precio);
+            const unidades = parseInt(fila.querySelector('input[type="number"]')?.value, 10);
+            return precio && unidades > 0 ? Math.round(precio * 100) * unidades : null;
+        }
+
+        function actualizar() {
+            const gratis = formaPago.querySelector('input:checked')?.value === 'INVITACION';
+            let suma = null;
+            for (const fila of filas.querySelectorAll('tr.línea-venta:not([hidden])')) {
+                const céntimos = céntimosDe(fila);
+                fila.querySelector('.importe-línea').textContent =
+                    céntimos === null ? '—' : euros.format(gratis ? 0 : céntimos / 100);
+                if (céntimos !== null) suma = (suma || 0) + céntimos;
+            }
+            importe.textContent = suma === null ? '—' : euros.format(gratis ? 0 : suma / 100);
+        }
+
+        function añadir() {
+            const índice = total.value;
+            filas.insertAdjacentHTML('beforeend', vacía.innerHTML.replaceAll('__prefix__', índice));
+            total.value = Number(índice) + 1;
+            filas.lastElementChild.querySelector('select')?.focus();
+        }
+
+        document.getElementById('añadir-línea').addEventListener('click', añadir);
+        filas.addEventListener('click', function (evento) {
+            const botón = evento.target.closest('.quitar-línea');
+            if (!botón) return;
+            // Una línea vacía no cuenta: basta con vaciarla y esconderla.
+            const fila = botón.closest('tr');
+            fila.querySelector('select').value = '';
+            fila.querySelector('input[type="number"]').value = '';
+            fila.hidden = true;
+            actualizar();
+        });
+        filas.addEventListener('change', actualizar);
+        filas.addEventListener('input', actualizar);
+        formaPago.addEventListener('change', actualizar);
+        tarifa.addEventListener('change', actualizar);
+
+        if (!filas.children.length) añadir();
+        actualizar();
+    })();
+</script>
+{% endblock scripts %}

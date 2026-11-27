@@ -106,7 +106,7 @@ class BuscadorSociosTests(TestCase):
 
     def nombres(self, búsqueda):
         respuesta = self.client.get(reverse('socios'), {'q': búsqueda})
-        return [socia.nombre for socia in respuesta.context['socios']]
+        return [socia.nombre for socia in respuesta.context['object_list']]
 
     def test_busca_por_nombre_documento_teléfono_o_email(self):
         for búsqueda in ('ruiz', '12345678z', '600 123', 'ana@example'):
@@ -182,7 +182,7 @@ class OrdenSociosTests(TestCase):
 
     def nombres(self, orden, búsqueda=''):
         respuesta = self.client.get(reverse('socios'), {'orden': orden, 'q': búsqueda})
-        return [socia.nombre for socia in respuesta.context['socios']]
+        return [socia.nombre for socia in respuesta.context['object_list']]
 
     def test_ordena_por_cada_columna_en_los_dos_sentidos(self):
         casos = {

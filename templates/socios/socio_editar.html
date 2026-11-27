@@ -4,13 +4,13 @@
 {% block breadcrumb %}
 <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Inicio</a></li>
 <li class="breadcrumb-item"><a href="{% url 'socios' %}">Socias</a></li>
-<li class="breadcrumb-item active" aria-current="page">{{ socio.nombre }}</li>
+<li class="breadcrumb-item active" aria-current="page">{{ object.nombre }}</li>
 {% endblock breadcrumb %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">Editar la ficha de {{ socio.nombre }}</h1>
-    <a class="btn btn-outline-primary text-nowrap" href="{% url 'nota_nueva' socio.pk %}">
+    <h1 class="h3 mb-0">Editar la ficha de {{ object.nombre }}</h1>
+    <a class="btn btn-outline-primary text-nowrap" href="{% url 'nota_nueva' object.pk %}">
         <i class="bi bi-journal-plus" aria-hidden="true"></i> Añadir nota
     </a>
 </div>
@@ -58,11 +58,11 @@
     {% endfor %}
 </ul>
 {% else %}
-<p class="text-body-secondary">{{ socio.nombre }} no está matriculada en ningún curso.</p>
+<p class="text-body-secondary">{{ object.nombre }} no está matriculada en ningún curso.</p>
 {% endif %}
 
 <h2 class="h5 mt-5">Bitácora</h2>
-{% with notas=socio.notas.all %}
+{% with notas=object.notas.all %}
 {% if notas %}
 <ul class="list-group mb-4">
     {% for nota in notas %}
@@ -75,7 +75,7 @@
     {% endfor %}
 </ul>
 {% else %}
-<p class="text-body-secondary">Todavía no hay notas sobre {{ socio.nombre }}.</p>
+<p class="text-body-secondary">Todavía no hay notas sobre {{ object.nombre }}.</p>
 {% endif %}
 {% endwith %}
 {% endblock content %}

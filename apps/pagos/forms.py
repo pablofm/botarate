@@ -5,18 +5,7 @@ from django import forms
 
 from apps.clases.models import Alumno, Curso, Matrícula
 
-from .models import FORMAS_PAGO_PENDIENTES, Modalidad, Pago
-
-
-class FormaPagoSelect(forms.RadioSelect):
-    """Enseña también las formas de pago aún sin activar, pero sin dejar elegirlas."""
-
-    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
-        option = super().create_option(name, value, label, selected, index, subindex, attrs)
-        if value in FORMAS_PAGO_PENDIENTES:
-            option['attrs']['disabled'] = True
-            option['label'] = f'{label} (pendiente de activar)'
-        return option
+from .models import Modalidad, Pago
 
 
 class AlumnaChoiceField(forms.ModelChoiceField):
@@ -57,7 +46,7 @@ class PagoForm(forms.ModelForm):
         fields = ['alumno', 'curso', 'modalidad', 'desde', 'importe', 'forma_pago', 'fecha', 'recibo_enviado']
         widgets = {
             'modalidad': forms.RadioSelect,
-            'forma_pago': FormaPagoSelect,
+            'forma_pago': forms.RadioSelect,
             'fecha': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
         }
 

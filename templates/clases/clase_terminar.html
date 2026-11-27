@@ -3,15 +3,15 @@
 
 {% block breadcrumb %}
 <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Inicio</a></li>
-<li class="breadcrumb-item"><a href="{% url 'curso_detalle' clase.curso.pk %}">{{ clase.curso.nombre }}</a></li>
+<li class="breadcrumb-item"><a href="{% url 'curso_detalle' object.curso.pk %}">{{ object.curso.nombre }}</a></li>
 <li class="breadcrumb-item active" aria-current="page">Terminar clase</li>
 {% endblock breadcrumb %}
 
 {% block content %}
 <h1 class="h3">Terminar clase</h1>
 <p class="text-body-secondary">
-    {{ clase.curso.nombre }}, empezada a las {{ clase.inicio|time:'H:i' }}
-    del {{ clase.inicio|date:'d/m/Y' }}.
+    {{ object.curso.nombre }}, empezada a las {{ object.inicio|time:'H:i' }}
+    del {{ object.inicio|date:'d/m/Y' }}.
 </p>
 
 <form method="POST">

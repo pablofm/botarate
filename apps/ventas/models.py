@@ -8,10 +8,10 @@ from django.db import models
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from apps.pagos.models import FORMAS_PAGO_PENDIENTES, FormaPago
+from apps.pagos.models import FormaPago
 
 
-# Las de los pagos de clases, más la invitación/merma, que solo se da en la barra.
+# Las de los pagos de clases, más la invitación/merma, que solo se da en las ventas.
 FormaPagoVenta = models.TextChoices('FormaPagoVenta', [
     *((forma.name, (forma.value, forma.label)) for forma in FormaPago),
     ('INVITACIÓN', ('INVITACION', 'Invitación/Merma')),
@@ -22,9 +22,12 @@ FormaPagoVenta = models.TextChoices('FormaPagoVenta', [
 # no está registrada, así que no se descuentan del stock.
 INICIO_STOCK = datetime.date(2026, 10, 23)
 
+# En el ambigú, la junta directiva paga la bebida a lo que costó, más este margen.
+MARGEN_JUNTA = Decimal('0.10')
+
 
 def unidades(queryset, producto):
-    """Las unidades de «queryset» (compras o ventas) de cada producto de la consulta de fuera."""
+
     # Con subconsultas y no con dos Sum sobre joins, que multiplicarían una suma por la otra.
     suma = queryset.filter(**{producto: models.OuterRef('pk')}).values(producto).annotate(
         total=models.Sum('cantidad')).values('total')
@@ -37,6 +40,14 @@ class BebidaQuerySet(models.QuerySet):
         return self.annotate(stock_actual=(
             unidades(StockBebida.objects.all(), 'bebida')
             - unidades(VentaBebida.objects.filter(fecha__gte=INICIO_STOCK), 'bebida')))
+
+    def con_precio_junta(self):
+        """Añade a cada bebida «precio_junta»: el de su última compra más MARGEN_JUNTA, o
+        nada si aún no se ha comprado. Es el de hoy; el de cada venta, precio_junta_en()."""
+        última = StockBebida.objects.filter(bebida=models.OuterRef('pk')).order_by('-fecha', '-pk')
+        return self.annotate(precio_junta=models.ExpressionWrapper(
+            models.Subquery(última.values('precio_compra')[:1]) + models.Value(MARGEN_JUNTA),
+            output_field=models.DecimalField(max_digits=6, decimal_places=2)))
 
 
 class CategoríaBebida(models.Model):
@@ -64,6 +75,12 @@ class Bebida(models.Model):
     def unidades_compradas(self):
         """Todas las que han entrado, sin descontar ventas: para eso está con_stock()."""
         return self.entradas_stock.aggregate(total=models.Sum('cantidad'))['total'] or 0
+
+    def precio_junta_en(self, fecha):
+        """Lo que paga la junta directiva ese día: el precio de la última compra hasta entonces, más
+        MARGEN_JUNTA; si no se había comprado aún, no hay precio de junta directiva."""
+        compra = self.entradas_stock.filter(fecha__lte=fecha).order_by('-fecha', '-pk').first()
+        return compra and compra.precio_compra + MARGEN_JUNTA
 
     def __str__(self):
         return self.nombre
@@ -131,6 +148,10 @@ class VentaBebida(models.Model):
     fecha = models.DateField('fecha de venta', default=timezone.localdate)
     cantidad = models.PositiveIntegerField('unidades', validators=[MinValueValidator(1)])
     forma_pago = models.CharField('forma de pago', max_length=13, choices=FormaPagoVenta, blank=True)
+    precio_junta = models.DecimalField(
+        'precio de junta directiva por unidad (€)', max_digits=6, decimal_places=2, null=True, blank=True,
+        help_text='Si se ha cobrado con la tarifa de junta directiva: el de compra más 10 céntimos, el del día de '
+                  'la venta. Se guarda para que no cambie con las compras de después. Vacío, el PVP.')
     registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -138,12 +159,15 @@ class VentaBebida(models.Model):
         verbose_name='registrado por')
 
     @property
+    def precio_unitario(self):
+        """El de junta directiva, si se cobró así; si no, el PVP, que es la tarifa de socia."""
+        return self.bebida.precio_venta if self.precio_junta is None else self.precio_junta
+
+    @property
     def importe(self):
-        """El PVP de la bebida no cambia, así que el de ahora es el de la venta."""
-        # Una invitación o una merma sale gratis.
         if self.forma_pago == FormaPagoVenta.INVITACIÓN:
             return Decimal('0.00')
-        return self.cantidad * self.bebida.precio_venta
+        return self.cantidad * self.precio_unitario
 
     def unidades_disponibles(self):
         """Las que se pueden vender en esta venta: el stock, más lo que ya se llevaba ella."""
@@ -157,9 +181,6 @@ class VentaBebida(models.Model):
     def clean(self):
         super().clean()
         errores = {}
-        # Las mismas formas de pago pendientes que en los pagos de clases.
-        if self._state.adding and self.forma_pago in FORMAS_PAGO_PENDIENTES:
-            errores['forma_pago'] = f'{self.get_forma_pago_display()} está pendiente de activar.'
         # Las ventas de antes de INICIO_STOCK no cuentan para el stock, así que no se limitan.
         if self.bebida_id and self.cantidad and self.fecha and self.fecha >= INICIO_STOCK:
             disponibles = max(self.unidades_disponibles(), 0)
@@ -205,14 +226,11 @@ class CamisetaQuerySet(models.QuerySet):
 
 
 class Camiseta(models.Model):
-    """Un corte en una talla. Lo que cuesta y a cuánto se vende es fijo para cada una."""
-
     corte = models.CharField('corte', max_length=6, choices=Corte)
     talla = models.CharField('talla', max_length=3, choices=Talla)
     precio_compra = models.DecimalField(
         'precio de compra (€)', max_digits=6, decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.01'))],
-        help_text='Lo que cuesta cada camiseta, IVA incluido.')
+        validators=[MinValueValidator(Decimal('0.01'))], help_text='Lo que cuesta cada camiseta, IVA incluido.')
     precio_venta = models.DecimalField(
         'PVP (€)', max_digits=6, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
     stock_mínimo = models.PositiveIntegerField(default=0, help_text='Por debajo de estas unidades hay que reponer.')
@@ -305,8 +323,6 @@ class VentaCamiseta(models.Model):
     def clean(self):
         super().clean()
         errores = {}
-        if self._state.adding and self.forma_pago in FORMAS_PAGO_PENDIENTES:
-            errores['forma_pago'] = f'{self.get_forma_pago_display()} está pendiente de activar.'
         if self.camiseta_id and self.cantidad:
             disponibles = max(self.unidades_disponibles(), 0)
             if self.cantidad > disponibles:

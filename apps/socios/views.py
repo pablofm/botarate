@@ -20,7 +20,6 @@ from .models import Nota, Socio
 class SocioListView(ListView):
     model = Socio
     template_name = 'socios/socio_list.html'
-    context_object_name = 'socios'
 
     # Los separadores que admite validar_teléfono: se ignoran al buscar.
     SEPARADORES_TELÉFONO = r'[\s.-]'

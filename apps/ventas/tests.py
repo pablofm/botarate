@@ -115,9 +115,9 @@ class VentaBebidaTests(TestCase):
         VentaBebida(bebida=self.cerveza, cantidad=50, fecha=datetime.date(2026, 10, 22),
                     forma_pago=FormaPago.EFECTIVO, registrado_por=self.usuario).full_clean()
 
-    def test_no_admite_formas_de_pago_pendientes_de_activar(self):
+    def test_no_admite_bizum(self):
         venta = VentaBebida(
-            bebida=self.cerveza, cantidad=1, forma_pago=FormaPago.BIZUM, registrado_por=self.usuario)
+            bebida=self.cerveza, cantidad=1, forma_pago='BIZUM', registrado_por=self.usuario)
 
         with self.assertRaises(ValidationError) as error:
             venta.full_clean()
@@ -272,6 +272,14 @@ class VistasAmbigúTests(TestCase):
         self.assertContains(respuesta, 'tiene compras o ventas registradas')
         self.assertTrue(Bebida.objects.filter(pk=self.cerveza.pk).exists())
 
+    def test_el_formulario_de_compra_va_en_cuatro_columnas(self):
+        html = self.client.get(reverse('stock_bebida_nuevo')).content.decode()
+
+        campos = ('fecha', 'bebida', 'cantidad', 'precio_compra')
+        posiciones = [html.index(f'id="id_{campo}"') for campo in campos]
+        self.assertEqual(posiciones, sorted(posiciones))
+        self.assertEqual(html.count('class="col-12 col-md-6 col-lg-3"'), len(campos))
+
     def test_registra_una_compra_a_nombre_de_quien_la_apunta(self):
         respuesta = self.client.post(reverse('stock_bebida_nuevo'), {
             'bebida': self.cerveza.pk, 'fecha': '2026-10-01', 'cantidad': 48, 'precio_compra': '0.45'})
@@ -282,23 +290,149 @@ class VistasAmbigúTests(TestCase):
 
     def datos_venta(self, **cambios):
         return {'bebida': self.cerveza.pk, 'fecha': '2026-10-01', 'cantidad': 2,
-                'forma_pago': FormaPago.EFECTIVO, **cambios}
+                'forma_pago': FormaPago.EFECTIVO, 'tarifa': 'SOCIA', **cambios}
+
+    def datos_venta_ambigú(self, líneas=None, **cambios):
+        """Una venta en barra: la fecha y la forma de pago, y una línea por bebida."""
+        if líneas is None:
+            líneas = [(self.cerveza.pk, 2)]
+        datos = {'fecha': '2026-10-01', 'forma_pago': FormaPago.EFECTIVO, 'tarifa': 'SOCIA',
+                 'lineas-TOTAL_FORMS': str(len(líneas)), 'lineas-INITIAL_FORMS': '0', **cambios}
+        for índice, (bebida, cantidad) in enumerate(líneas):
+            datos[f'lineas-{índice}-bebida'] = bebida
+            datos[f'lineas-{índice}-cantidad'] = cantidad
+        return datos
 
     def test_registra_una_venta_a_nombre_de_quien_la_apunta(self):
-        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta())
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú())
 
         self.assertRedirects(respuesta, reverse('ventas_bebidas'))
         venta = VentaBebida.objects.get(registrado_por=self.administrativo)
         self.assertEqual((venta.cantidad, venta.importe), (2, Decimal('3.00')))
 
+    def test_registra_varias_bebidas_con_la_misma_fecha_y_forma_de_pago(self):
+        agua = Bebida.objects.create(categoría=self.zumos, nombre='Agua', precio_venta=Decimal('1'))
+        StockBebida.objects.create(
+            bebida=agua, cantidad=10, precio_compra=Decimal('0.20'), registrado_por=self.administrativo)
+
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú(
+            [(self.cerveza.pk, 2), (agua.pk, 3)], fecha='2026-10-01', forma_pago=FormaPago.DATÁFONO), follow=True)
+
+        ventas = VentaBebida.objects.filter(registrado_por=self.administrativo)
+        self.assertEqual(
+            set(ventas.values_list('bebida__nombre', 'cantidad', 'fecha', 'forma_pago')),
+            {('Cerveza con alcohol', 2, datetime.date(2026, 10, 1), FormaPago.DATÁFONO),
+             ('Agua', 3, datetime.date(2026, 10, 1), FormaPago.DATÁFONO)})
+        importe = sum(venta.importe for venta in ventas)
+        self.assertContains(respuesta, f'registrada: {importe:.2f} €'.replace('.', ','))
+
+    def test_las_líneas_vacías_no_cuentan(self):
+        datos = self.datos_venta_ambigú([(self.cerveza.pk, 2), ('', '')])
+
+        self.assertRedirects(self.client.post(reverse('venta_bebida_nueva'), datos), reverse('ventas_bebidas'))
+        self.assertEqual(VentaBebida.objects.filter(registrado_por=self.administrativo).count(), 1)
+
+    def test_una_venta_necesita_al_menos_una_bebida(self):
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú([('', '')]))
+
+        self.assertEqual(respuesta.context['líneas'].non_form_errors(), ['Añade al menos una bebida.'])
+        self.assertFalse(VentaBebida.objects.filter(registrado_por=self.administrativo).exists())
+
+    def test_no_admite_la_misma_bebida_en_dos_líneas(self):
+        respuesta = self.client.post(
+            reverse('venta_bebida_nueva'), self.datos_venta_ambigú([(self.cerveza.pk, 2), (self.cerveza.pk, 1)]))
+
+        self.assertIn('sale en más de una línea', respuesta.context['líneas'].non_form_errors()[0])
+        self.assertFalse(VentaBebida.objects.filter(registrado_por=self.administrativo).exists())
+
+    def test_si_una_bebida_no_tiene_stock_no_se_guarda_ninguna(self):
+        agua = Bebida.objects.create(categoría=self.zumos, nombre='Agua', precio_venta=Decimal('1'))
+        StockBebida.objects.create(
+            bebida=self.cerveza, cantidad=10, precio_compra=Decimal('0.45'), registrado_por=self.administrativo)
+
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú(
+            [(self.cerveza.pk, 2), (agua.pk, 1)], fecha=timezone.localdate().isoformat()))
+
+        self.assertContains(respuesta, 'se pueden vender 0 como mucho')
+        self.assertFalse(VentaBebida.objects.filter(registrado_por=self.administrativo).exists())
+
+    def test_la_junta_directiva_paga_la_última_compra_más_10_céntimos(self):
+        for fecha, precio in (('2026-10-24', '0.45'), ('2026-11-01', '0.50'), ('2026-12-01', '0.70')):
+            StockBebida.objects.create(bebida=self.cerveza, cantidad=24, fecha=fecha, precio_compra=Decimal(precio),
+                                       registrado_por=self.administrativo)
+
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú(
+            [(self.cerveza.pk, 3)], fecha='2026-11-15', tarifa='JUNTA'))
+
+        self.assertRedirects(respuesta, reverse('ventas_bebidas'))
+        venta = VentaBebida.objects.get(registrado_por=self.administrativo)
+        # La compra de diciembre es posterior a la venta: no cuenta.
+        self.assertEqual((venta.precio_junta, venta.importe), (Decimal('0.60'), Decimal('1.80')))
+        StockBebida.objects.filter(fecha='2026-11-01').update(precio_compra=Decimal('9'))
+        venta.refresh_from_db()
+        self.assertEqual(venta.importe, Decimal('1.80'))
+        self.assertContains(self.client.get(reverse('ventas_bebidas')), 'Junta directiva</span>')
+
+    def test_por_defecto_cobra_la_tarifa_de_socia(self):
+        StockBebida.objects.create(bebida=self.cerveza, cantidad=24, precio_compra=Decimal('0.45'),
+                                   registrado_por=self.administrativo)
+
+        self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú())
+
+        venta = VentaBebida.objects.get(registrado_por=self.administrativo)
+        self.assertEqual((venta.precio_junta, venta.importe), (None, Decimal('3.00')))
+
+    def test_sin_compras_no_hay_precio_junta(self):
+        respuesta = self.client.post(
+            reverse('venta_bebida_nueva'), self.datos_venta_ambigú(tarifa='JUNTA'))
+
+        self.assertContains(respuesta, 'no tiene compras hasta el 01/10/2026: no hay precio de junta directiva')
+        self.assertFalse(VentaBebida.objects.filter(registrado_por=self.administrativo).exists())
+
+    def test_una_invitación_a_precio_junta_sigue_siendo_gratis(self):
+        StockBebida.objects.create(bebida=self.cerveza, cantidad=24, fecha='2026-09-01',
+                                   precio_compra=Decimal('0.45'), registrado_por=self.administrativo)
+
+        self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú(
+            tarifa='JUNTA', forma_pago=FormaPagoVenta.INVITACIÓN))
+
+        self.assertEqual(VentaBebida.objects.get(registrado_por=self.administrativo).importe, Decimal('0.00'))
+
+    def test_el_desplegable_lleva_el_precio_junta_de_hoy(self):
+        StockBebida.objects.create(bebida=self.cerveza, cantidad=24, precio_compra=Decimal('0.45'),
+                                   registrado_por=self.administrativo)
+
+        respuesta = self.client.get(reverse('venta_bebida_nueva'))
+
+        self.assertContains(respuesta, f'value="{self.cerveza.pk}" data-precio="1.50" data-precio-junta="0.55"')
+        self.assertContains(respuesta, 'Tarifa')
+        self.assertContains(respuesta, 'Junta directiva')
+        self.assertContains(respuesta, 'Socia')
+
+    def test_al_editar_se_pasa_a_junta_directiva_y_se_vuelve_a_socia(self):
+        StockBebida.objects.create(bebida=self.cerveza, cantidad=24, fecha='2026-09-01',
+                                   precio_compra=Decimal('0.45'), registrado_por=self.administrativo)
+        venta = VentaBebida.objects.create(bebida=self.cerveza, cantidad=2, fecha='2026-10-01',
+                                           forma_pago=FormaPago.EFECTIVO, registrado_por=self.administrativo)
+        url = reverse('venta_bebida_editar', args=[venta.pk])
+
+        self.assertRedirects(self.client.post(url, self.datos_venta(tarifa='JUNTA')), reverse('ventas_bebidas'))
+        venta.refresh_from_db()
+        self.assertEqual(venta.importe, Decimal('1.10'))
+        self.assertEqual(self.client.get(url).context['form']['tarifa'].value(), 'JUNTA')
+
+        self.client.post(url, self.datos_venta(tarifa='SOCIA'))
+        venta.refresh_from_db()
+        self.assertEqual((venta.precio_junta, venta.importe), (None, Decimal('3.00')))
+
     def test_una_venta_nueva_necesita_forma_de_pago(self):
-        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta(forma_pago=''))
+        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta_ambigú(forma_pago=''))
 
         self.assertFormError(respuesta.context['form'], 'forma_pago', 'Este campo es obligatorio.')
 
     def test_registra_una_invitación_o_merma_gratis(self):
         respuesta = self.client.post(
-            reverse('venta_bebida_nueva'), self.datos_venta(forma_pago=FormaPagoVenta.INVITACIÓN))
+            reverse('venta_bebida_nueva'), self.datos_venta_ambigú(forma_pago=FormaPagoVenta.INVITACIÓN))
 
         self.assertRedirects(respuesta, reverse('ventas_bebidas'))
         venta = VentaBebida.objects.get(registrado_por=self.administrativo)
@@ -308,15 +442,25 @@ class VistasAmbigúTests(TestCase):
         self.assertNotIn('INVITACION', FormaPago.values)
 
     def test_una_venta_nueva_no_admite_bizum(self):
-        respuesta = self.client.post(reverse('venta_bebida_nueva'), self.datos_venta(forma_pago=FormaPago.BIZUM))
+        respuesta = self.client.post(
+            reverse('venta_bebida_nueva'), self.datos_venta_ambigú(forma_pago='BIZUM'))
 
-        self.assertContains(respuesta, 'Bizum está pendiente de activar')
+        self.assertIn('forma_pago', respuesta.context['form'].errors)
+        self.assertFalse(VentaBebida.objects.filter(registrado_por=self.administrativo).exists())
+
+    def test_las_formas_de_pago_van_por_orden_de_uso_y_sin_bizum(self):
+        html = self.client.get(reverse('venta_bebida_nueva')).content.decode()
+
+        valores = ('DATAFONO', 'EFECTIVO', 'TRANSFERENCIA', 'INVITACION')
+        posiciones = [html.index(f'value="{valor}"') for valor in valores]
+        self.assertEqual(posiciones, sorted(posiciones))
+        self.assertNotIn('Bizum', html)
 
     def test_una_venta_antigua_se_edita_sin_forma_de_pago(self):
         venta = VentaBebida.objects.filter(forma_pago='').first()
 
         respuesta = self.client.post(
-            reverse('venta_bebida_editar', args=[venta.pk]), self.datos_venta(cantidad=5, forma_pago=''))
+            reverse('venta_bebida_editar', args=[venta.pk]), self.datos_venta(cantidad=5, forma_pago='', tarifa='SOCIA'))
 
         self.assertRedirects(respuesta, reverse('ventas_bebidas'))
         venta.refresh_from_db()
@@ -336,16 +480,23 @@ class VistasAmbigúTests(TestCase):
         self.assertContains(respuesta, f'value="{self.cerveza.pk}" data-precio="1.50"')
         self.assertContains(respuesta, 'id="importe-venta"')
 
-    def test_el_formulario_de_venta_pone_todos_los_campos_en_una_fila(self):
+    def test_el_formulario_de_venta_pide_una_vez_la_forma_de_pago_y_deja_añadir_bebidas(self):
         html = self.client.get(reverse('venta_bebida_nueva')).content.decode()
 
-        posiciones = [html.index(f'id="id_{campo}"') for campo in ('fecha', 'bebida', 'cantidad', 'forma_pago_0')]
+        self.assertEqual(html.count('name="forma_pago"'), len(FormaPagoVenta.choices))
+        self.assertIn('name="lineas-0-bebida"', html)
+        self.assertIn('name="lineas-__prefix__-bebida"', html)
+        self.assertIn('id="añadir-línea"', html)
+        posiciones = [html.index(f'id="{campo}"') for campo in ('id_fecha', 'id_forma_pago_0', 'id_lineas-0-bebida')]
         self.assertEqual(posiciones, sorted(posiciones))
-        self.assertRegex(html, r'(?s)<div class="row">(?:(?!class="row").)*id="id_fecha"'
-                               r'(?:(?!class="row").)*id="id_forma_pago_0"')
 
-    def test_el_listado_de_ventas_suma_el_total(self):
-        self.assertContains(self.client.get(reverse('ventas_bebidas')), '132,00 €')
+    def test_editar_una_venta_sigue_siendo_de_una_bebida(self):
+        venta = VentaBebida.objects.first()
+
+        html = self.client.get(reverse('venta_bebida_editar', args=[venta.pk])).content.decode()
+
+        self.assertIn('id="id_bebida"', html)
+        self.assertNotIn('lineas-TOTAL_FORMS', html)
 
 
 class AppRenombradaTests(TestCase):
@@ -360,7 +511,7 @@ class AppRenombradaTests(TestCase):
 
 
 class CamisetasDeBotarateTests(TestCase):
-    def test_la_data_migration_da_de_alta_las_camisetas_y_su_primera_compra(self):
+    def test_las_data_migrations_dan_de_alta_las_camisetas_a_13_euros_y_su_primera_compra(self):
         camisetas = Camiseta.objects.con_stock()
         stock = {(camiseta.corte, camiseta.talla): camiseta.stock_actual for camiseta in camisetas}
 
@@ -370,7 +521,7 @@ class CamisetasDeBotarateTests(TestCase):
         self.assertEqual(stock['HOMBRE', 'XXL'], 1)
         self.assertEqual(stock['HOMBRE', 'XS'], 0)
         self.assertEqual(
-            set(camisetas.values_list('precio_compra', 'precio_venta')), {(Decimal('7.25'), Decimal('12'))})
+            set(camisetas.values_list('precio_compra', 'precio_venta')), {(Decimal('7.25'), Decimal('13'))})
         self.assertEqual(
             set(StockCamiseta.objects.values_list('fecha', 'registrado_por__email')),
             {(datetime.date(2026, 9, 8), 'pablofm@mailbox.org')})

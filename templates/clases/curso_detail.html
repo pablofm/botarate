@@ -2,21 +2,21 @@
 
 {% block breadcrumb %}
 <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Inicio</a></li>
-<li class="breadcrumb-item active" aria-current="page">{{ curso.nombre }}</li>
+<li class="breadcrumb-item active" aria-current="page">{{ object.nombre }}</li>
 {% endblock breadcrumb %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
     <h1 class="h3">
-        {{ curso.nombre }}
-        {% if curso.finalizado %}<span class="badge rounded-pill text-bg-secondary fw-normal fs-6 align-middle">{{ curso.estado_display }}</span>{% endif %}
+        {{ object.nombre }}
+        {% if object.finalizado %}<span class="badge rounded-pill text-bg-secondary fw-normal fs-6 align-middle">{{ object.estado_display }}</span>{% endif %}
     </h1>
     {% if user.junta_directiva %}
     <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-primary" href="{% url 'alumno_matricular' %}?curso={{ curso.pk }}">
+        <a class="btn btn-primary" href="{% url 'alumno_matricular' %}?curso={{ object.pk }}">
             <i class="bi bi-person-plus" aria-hidden="true"></i> Matricular alumna
         </a>
-        <a class="btn btn-outline-primary" href="{% url 'curso_editar' curso.pk %}">
+        <a class="btn btn-outline-primary" href="{% url 'curso_editar' object.pk %}">
             <i class="bi bi-pencil" aria-hidden="true"></i> Editar curso
         </a>
         <button type="button" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#eliminar-curso">
@@ -26,16 +26,16 @@
     {% endif %}
 </div>
 <p class="text-body-secondary">
-    {% if curso.es_puntual %}Curso puntual{% else %}Curso anual{% endif %}. {{ curso.periodo_display }}.
-    {{ curso.horario_display|capfirst }}, con {{ curso.profesor_display }}.
-    {% with sustitutos=curso.profesores_sustitutos.all %}
+    {% if object.es_puntual %}Curso puntual{% else %}Curso anual{% endif %}. {{ object.periodo_display }}.
+    {{ object.horario_display|capfirst }}, con {{ object.profesor_display }}.
+    {% with sustitutos=object.profesores_sustitutos.all %}
     {% if sustitutos %}
     Sustitutos: {% for profesor in sustitutos %}{{ profesor }}{% if not forloop.last %}, {% endif %}{% endfor %}.
     {% endif %}
     {% endwith %}
 </p>
 
-<h2 class="h5 mt-4">Alumnas ({{ curso.matrículas.all|length }})</h2>
+<h2 class="h5 mt-4">Alumnas ({{ object.matrículas.all|length }})</h2>
 <div class="table-responsive col-lg-8 col-xl-6">
     <table class="table table-sm table-hover align-middle">
         <thead>
@@ -47,7 +47,7 @@
             </tr>
         </thead>
         <tbody>
-            {% for matrícula in curso.matrículas.all %}
+            {% for matrícula in object.matrículas.all %}
             {% with alumno=matrícula.alumno %}
             <tr>
                 {% if user.junta_directiva %}
@@ -63,7 +63,7 @@
                     <div class="d-flex justify-content-end gap-2">
                         {% if user.junta_directiva %}
                         <a class="btn btn-sm btn-outline-primary text-nowrap"
-                           href="{% url 'pago_nuevo' %}?alumno={{ alumno.pk }}&amp;curso={{ curso.pk }}">
+                           href="{% url 'pago_nuevo' %}?alumno={{ alumno.pk }}&amp;curso={{ object.pk }}">
                             Registrar pago
                         </a>
                         {% endif %}
@@ -89,7 +89,7 @@
 
 {% if user.junta_directiva %}
 
-{% for matrícula in curso.matrículas.all %}
+{% for matrícula in object.matrículas.all %}
 {% with alumno=matrícula.alumno %}
 <div class="modal fade" id="desmatricular-{{ alumno.pk }}" tabindex="-1" aria-labelledby="desmatricular-{{ alumno.pk }}-título" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -99,12 +99,12 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                ¿Seguro que quieres dar de baja a {{ alumno.socio.nombre }} de {{ curso.nombre }}?
+                ¿Seguro que quieres dar de baja a {{ alumno.socio.nombre }} de {{ object.nombre }}?
                 Seguirá siendo socia y se conservarán sus asistencias a las clases ya dadas.
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancelar</button>
-                <form method="POST" action="{% url 'alumno_desmatricular' curso.pk alumno.pk %}">
+                <form method="POST" action="{% url 'alumno_desmatricular' object.pk alumno.pk %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger">Eliminar matrícula</button>
                 </form>
@@ -116,7 +116,7 @@
 {% endfor %}
 {% endif %}
 
-<h2 class="h5 mt-5">Clases impartidas ({{ curso.clases.all|length }})</h2>
+<h2 class="h5 mt-5">Clases impartidas ({{ object.clases.all|length }})</h2>
 <div class="table-responsive">
     <table class="table table-hover align-middle">
         <thead>
@@ -130,7 +130,7 @@
             </tr>
         </thead>
         <tbody>
-            {% for clase in curso.clases.all %}
+            {% for clase in object.clases.all %}
             <tr>
                 <td class="text-nowrap">{{ clase.inicio|date:'l d/m/Y'|capfirst }}</td>
                 <td class="text-nowrap">
@@ -147,7 +147,7 @@
                     {% with asistentes=clase.asistentes.all %}
                     {% if asistentes %}
                     <div class="d-flex flex-wrap align-items-center gap-1">
-                        <span class="small text-body-secondary me-1">{{ asistentes|length }} de {{ curso.matrículas.all|length }}:</span>
+                        <span class="small text-body-secondary me-1">{{ asistentes|length }} de {{ object.matrículas.all|length }}:</span>
                         {% for alumno in asistentes %}
                         <span class="badge rounded-pill text-bg-light border fw-normal">{{ alumno.socio.nombre }}</span>
                         {% endfor %}
@@ -188,12 +188,12 @@
 </div>
 
 {% if user.junta_directiva %}
-{% with matrículas=curso.matrículas.all sesiones=curso.sesiones.all clases=curso.clases.all %}
+{% with matrículas=object.matrículas.all sesiones=object.sesiones.all clases=object.clases.all %}
 <div class="modal fade" id="eliminar-curso" tabindex="-1" aria-labelledby="eliminar-curso-título" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h3 class="modal-title h6" id="eliminar-curso-título">Eliminar {{ curso.nombre }}</h3>
+                <h3 class="modal-title h6" id="eliminar-curso-título">Eliminar {{ object.nombre }}</h3>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
@@ -210,7 +210,7 @@
                 </ul>
                 <p class="mb-2">Además, el curso tiene:</p>
                 {% else %}
-                <p>¿Seguro que quieres eliminar {{ curso.nombre }}? No se puede deshacer. Con el curso se borrará también:</p>
+                <p>¿Seguro que quieres eliminar {{ object.nombre }}? No se puede deshacer. Con el curso se borrará también:</p>
                 {% endif %}
 
                 <h4 class="h6">Matrículas ({{ matrículas|length }})</h4>
@@ -225,7 +225,7 @@
                 <p class="small text-body-secondary">Ninguna.</p>
                 {% endif %}
 
-                {% if curso.es_puntual %}
+                {% if object.es_puntual %}
                 <h4 class="h6">Sesiones ({{ sesiones|length }})</h4>
                 {% if sesiones %}
                 <ul class="small">
@@ -250,7 +250,7 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancelar</button>
                 {% if not pagos %}
-                <form method="POST" action="{% url 'curso_eliminar' curso.pk %}">
+                <form method="POST" action="{% url 'curso_eliminar' object.pk %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger">Eliminar curso</button>
                 </form>
@@ -262,7 +262,7 @@
 {% endwith %}
 {% endif %}
 
-{% for clase in curso.clases.all %}
+{% for clase in object.clases.all %}
 {% if clase.reporte %}
 <div class="modal fade" id="reporte-{{ clase.pk }}" tabindex="-1" aria-labelledby="reporte-{{ clase.pk }}-título" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">

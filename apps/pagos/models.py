@@ -33,15 +33,11 @@ MESES_POR_MODALIDAD = {
 
 
 class FormaPago(models.TextChoices):
-    TRANSFERENCIA = 'TRANSFERENCIA', 'Transferencia bancaria'
-    EFECTIVO = 'EFECTIVO', 'Efectivo'
-    BIZUM = 'BIZUM', 'Bizum'
+    """En el orden en que más se usan."""
+
     DATÁFONO = 'DATAFONO', 'Datáfono'
-
-
-# Aún no se aceptan: salen en el formulario, pero sin poder elegirse. Para activar
-# una basta con quitarla de aquí.
-FORMAS_PAGO_PENDIENTES = {FormaPago.BIZUM}
+    EFECTIVO = 'EFECTIVO', 'Efectivo'
+    TRANSFERENCIA = 'TRANSFERENCIA', 'Transferencia bancaria'
 
 
 def sumar_meses(fecha, meses):
@@ -94,10 +90,6 @@ class Pago(models.Model):
 
     def clean(self):
         super().clean()
-        # Solo al registrarlo: si se activa y luego se desactiva, los pagos viejos siguen valiendo.
-        if self._state.adding and self.forma_pago in FORMAS_PAGO_PENDIENTES:
-            raise ValidationError(
-                {'forma_pago': f'{self.get_forma_pago_display()} está pendiente de activar.'})
         if self.modalidad in MESES_POR_MODALIDAD and self.modalidad != Modalidad.CLASE \
                 and self.desde and self.desde.day != 1:
             raise ValidationError({'desde': 'Los pagos por meses empiezan el día 1 del mes.'})

@@ -18,7 +18,6 @@ from .models import Alumno, Clase, Curso, Matrícula
 class DashboardView(ListView):
     model = Curso
     template_name = 'dashboard.html'
-    context_object_name = 'cursos'
 
     def get_queryset(self):
         # Primero los que están en curso y luego los finalizados; dentro de cada grupo, por
@@ -36,19 +35,18 @@ class DashboardView(ListView):
         # Solo puede haber una clase abierta por profesor, así que basta con buscarla una vez.
         abierta = Clase.objects.filter(profesor=usuario, fin__isnull=True).first()
 
-        cursos = list(context['cursos'])
+        cursos = list(context['object_list'])
         for curso in cursos:
             curso.clase_abierta = abierta if abierta and abierta.curso_id == curso.pk else None
             curso.puede_iniciar_clase = abierta is None and curso.pk in gestionables and not curso.finalizado
 
-        context['cursos'] = cursos
+        context['object_list'] = cursos
         return context
 
 
 class CursoDetailView(DetailView):
     model = Curso
     template_name = 'clases/curso_detail.html'
-    context_object_name = 'curso'
 
     def get_queryset(self):
         clases = Clase.objects.select_related('profesor').prefetch_related('asistentes__socio')
@@ -145,7 +143,6 @@ class ClaseListView(ListView):
 
     model = Clase
     template_name = 'clases/clase_list.html'
-    context_object_name = 'clases'
 
     def get_queryset(self):
         # Los cursos gestionables son todos para la junta directiva, así que este
@@ -157,20 +154,17 @@ class ClaseListView(ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        clases = list(context['clases'])
+        clases = list(context['object_list'])
         for clase in clases:
             clase.puede_eliminar = clase.eliminable_por(self.request.user)
-        context['clases'] = clases
+        context['object_list'] = clases
         return context
 
 
 class ClaseUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
-    """Corrige los datos de una clase ya registrada: horas, asistentes, reporte."""
-
     model = Clase
     form_class = ClaseForm
     template_name = 'clases/clase_form.html'
-    context_object_name = 'clase'
     success_url = reverse_lazy('clases')
     success_message = 'Clase de %(curso)s actualizada.'
 
@@ -179,11 +173,6 @@ class ClaseUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
 
 
 class ClaseDeleteView(UserPassesTestMixin, DeleteView):
-    """Borra una clase ya terminada, normalmente una que se registró por error.
-
-    Solo la junta directiva: el profesorado no puede borrar clases, ni siquiera las suyas.
-    """
-
     model = Clase
     success_url = reverse_lazy('clases')
     # Se confirma en el diálogo del listado, así que no hay página propia que servir por GET.
@@ -206,15 +195,10 @@ class ClaseDeleteView(UserPassesTestMixin, DeleteView):
 
 
 class MatrículaListView(SoloJuntaDirectivaMixin, ListView):
-    """Quién está matriculada en qué, una fila por matrícula."""
-
     model = Alumno
-    context_object_name = 'alumnas'
     template_name = 'clases/matricula_list.html'
 
     def get_queryset(self):
-        # Quien se desmatricula de todo sigue siendo Alumno, pero ya no tiene matrícula
-        # ninguna que listar aquí.
         return (super().get_queryset()
                 .filter(cursos__isnull=False)
                 .select_related('socio')
@@ -254,7 +238,6 @@ class MatrículaUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateV
     model = Matrícula
     fields = ['exento_pago']
     template_name = 'clases/matricula_form.html'
-    context_object_name = 'matrícula'
     success_message = 'Se ha guardado la matrícula de %(alumna)s en %(curso)s.'
 
     def get_queryset(self):

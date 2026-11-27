@@ -6,7 +6,7 @@
 {% endblock breadcrumb %}
 
 {% block content %}
-<h1 class="h3 mb-4">Clases ({{ clases|length }})</h1>
+<h1 class="h3 mb-4">Clases ({{ object_list|length }})</h1>
 
 <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -23,7 +23,7 @@
             </tr>
         </thead>
         <tbody>
-            {% for clase in clases %}
+            {% for clase in object_list %}
             <tr>
                 <td class="text-nowrap">{{ clase.inicio|date:'l d/m/Y'|capfirst }}</td>
                 <td class="text-nowrap">
@@ -99,7 +99,7 @@
     </table>
 </div>
 
-{% for clase in clases %}
+{% for clase in object_list %}
 {% if clase.reporte %}
 <div class="modal fade" id="reporte-{{ clase.pk }}" tabindex="-1" aria-labelledby="reporte-{{ clase.pk }}-título" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">

@@ -7,7 +7,7 @@
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">Pagos ({{ pagos|length }})</h1>
+    <h1 class="h3 mb-0">Pagos ({{ object_list|length }})</h1>
     <a class="btn btn-primary" href="{% url 'pago_nuevo' %}">Registrar pago</a>
 </div>
 
@@ -27,7 +27,7 @@
             </tr>
         </thead>
         <tbody>
-            {% for pago in pagos %}
+            {% for pago in object_list %}
             <tr>
                 <td class="text-nowrap">{{ pago.fecha|date:'d/m/Y' }}</td>
                 <td>{{ pago.alumno.socio.nombre }}</td>
@@ -64,7 +64,7 @@
     </table>
 </div>
 
-{% for pago in pagos %}
+{% for pago in object_list %}
 <div class="modal fade" id="eliminar-pago-{{ pago.pk }}" tabindex="-1" aria-labelledby="eliminar-pago-{{ pago.pk }}-título" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">

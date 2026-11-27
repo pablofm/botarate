@@ -113,14 +113,16 @@ class PagoTests(TestCase):
                 self.assertRedirects(respuesta, reverse('pagos'))
         self.assertEqual(Pago.objects.count(), 3)
 
-    def test_bizum_sale_desactivado_y_no_se_puede_usar(self):
-        formulario = self.client.get(reverse('pago_nuevo'))
-        self.assertContains(formulario, 'Bizum (pendiente de activar)')
-        self.assertRegex(formulario.content.decode(), r'value="BIZUM"[^>]*\bdisabled\b')
+    def test_las_formas_de_pago_van_por_orden_de_uso_y_sin_bizum(self):
+        html = self.client.get(reverse('pago_nuevo')).content.decode()
 
-        respuesta = self.client.post(reverse('pago_nuevo'), self.datos(forma_pago=FormaPago.BIZUM))
+        posiciones = [html.index(f'value="{valor}"') for valor in ('DATAFONO', 'EFECTIVO', 'TRANSFERENCIA')]
+        self.assertEqual(posiciones, sorted(posiciones))
+        self.assertNotIn('Bizum', html)
 
-        self.assertContains(respuesta, 'Bizum está pendiente de activar')
+        respuesta = self.client.post(reverse('pago_nuevo'), self.datos(forma_pago='BIZUM'))
+
+        self.assertIn('forma_pago', respuesta.context['form'].errors)
         self.assertFalse(Pago.objects.exists())
 
     def test_solo_se_cobra_a_matriculadas_en_ese_curso(self):

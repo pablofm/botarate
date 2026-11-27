@@ -26,12 +26,16 @@
         const producto = document.getElementById('id_{{ producto }}');
         const cantidad = document.getElementById('id_cantidad');
         const formaPago = document.getElementById('id_forma_pago');
+        // Solo en el ambigú: la tarifa de socia (el PVP) o la de junta directiva.
+        const tarifa = document.getElementById('id_tarifa');
         const importe = document.getElementById('importe-venta');
         const euros = new Intl.NumberFormat('es-ES', {style: 'currency', currency: 'EUR'});
 
         // En céntimos, para que la coma flotante no deje importes como 0,30000000000000004.
         function actualizar() {
-            const precio = parseFloat(producto.selectedOptions[0]?.dataset.precio);
+            const junta = tarifa?.querySelector('input:checked')?.value === 'JUNTA';
+            const opción = producto.selectedOptions[0];
+            const precio = parseFloat(junta ? opción?.dataset.precioJunta : opción?.dataset.precio);
             const unidades = parseInt(cantidad.value, 10);
             const gratis = formaPago.querySelector('input:checked')?.value === 'INVITACION';
             importe.textContent = precio && unidades > 0
@@ -41,6 +45,7 @@
         producto.addEventListener('change', actualizar);
         cantidad.addEventListener('input', actualizar);
         formaPago.addEventListener('change', actualizar);
+        tarifa?.addEventListener('change', actualizar);
         actualizar();
     })();
 </script>

@@ -139,7 +139,7 @@ class MatricularAlumnaTests(TestCase):
 
         respuesta = self.client.get(reverse('matriculas'))
 
-        self.assertQuerySetEqual(respuesta.context['alumnas'], [alumna])
+        self.assertQuerySetEqual(respuesta.context['object_list'], [alumna])
         # El nombre aparece una sola vez en el listado, con sus dos cursos al lado (en la
         # cabecera vuelve a salir, en el aviso de pagos, porque no ha pagado ninguno).
         self.assertEqual(respuesta.content.decode().split('<main', 1)[1].count('Ana Ruiz'), 1)
@@ -155,7 +155,7 @@ class MatricularAlumnaTests(TestCase):
 
         respuesta = self.client.get(reverse('matriculas'))
 
-        self.assertQuerySetEqual(respuesta.context['alumnas'], [])
+        self.assertQuerySetEqual(respuesta.context['object_list'], [])
         self.assertNotContains(respuesta, 'Ana Ruiz')
 
     def test_la_navegacion_conoce_el_rol_en_cualquier_pagina(self):
@@ -210,7 +210,7 @@ class ClaseListTests(TestCase):
 
         respuesta = self.client.get(reverse('clases'))
 
-        self.assertQuerySetEqual(respuesta.context['clases'], [self.clase])
+        self.assertQuerySetEqual(respuesta.context['object_list'], [self.clase])
         self.assertNotContains(respuesta, 'Se rompió un florete.')
 
     def test_la_administración_ve_todas_las_clases(self):
@@ -219,7 +219,7 @@ class ClaseListTests(TestCase):
         respuesta = self.client.get(reverse('clases'))
 
         self.assertQuerySetEqual(
-            respuesta.context['clases'], [self.clase, self.clase_ajena], ordered=False)
+            respuesta.context['object_list'], [self.clase, self.clase_ajena], ordered=False)
 
     def test_solo_la_administración_ve_y_usa_el_enlace_de_editar(self):
         editar = reverse('clase_editar', args=[self.clase.pk])
@@ -297,7 +297,7 @@ class ClaseListTests(TestCase):
         respuesta = self.client.get(reverse('clases'))
 
         self.assertQuerySetEqual(
-            respuesta.context['clases'], [self.clase, self.clase_ajena], ordered=False)
+            respuesta.context['object_list'], [self.clase, self.clase_ajena], ordered=False)
 
 
 class PáginasTests(TestCase):
@@ -340,7 +340,7 @@ class PáginasTests(TestCase):
     def test_el_dashboard_cuenta_las_alumnas_del_curso(self):
         respuesta = self.client.get(reverse('dashboard'))
 
-        cursos = {curso.pk: curso for curso in respuesta.context['cursos']}
+        cursos = {curso.pk: curso for curso in respuesta.context['object_list']}
         self.assertEqual(cursos[self.curso.pk].total_alumnos, 1)
 
 
@@ -453,7 +453,7 @@ class TiposDeCursoTests(TestCase):
 
         respuesta = self.client.get(reverse('dashboard'))
 
-        nombres = [curso.nombre for curso in respuesta.context['cursos']]
+        nombres = [curso.nombre for curso in respuesta.context['object_list']]
         # Alfabético de verdad, sin poner las mayúsculas delante: «Clown avanzado» antes que «Clown Iniciación».
         self.assertEqual(nombres, sorted(nombres, key=str.casefold))
         self.assertLess(nombres.index('Bufón'), nombres.index('Taller de máscaras'))
@@ -774,7 +774,7 @@ class CursoFinalizadoTests(TestCase):
 
     def estado_en_el_dashboard(self):
         self.client.force_login(self.profesor)
-        curso = next(c for c in self.client.get(reverse('dashboard')).context['cursos'] if c.pk == self.curso.pk)
+        curso = next(c for c in self.client.get(reverse('dashboard')).context['object_list'] if c.pk == self.curso.pk)
         return curso.estado_display, curso.puede_iniciar_clase
 
     def test_un_curso_nuevo_está_en_curso(self):
@@ -822,7 +822,7 @@ class CursoFinalizadoTests(TestCase):
         Curso.objects.filter(nombre__in=['Melodrama', 'Clown avanzado']).update(finalizado=True)
         self.client.force_login(self.profesor)
 
-        cursos = list(self.client.get(reverse('dashboard')).context['cursos'])
+        cursos = list(self.client.get(reverse('dashboard')).context['object_list'])
 
         estados = [curso.finalizado for curso in cursos]
         self.assertEqual(estados, sorted(estados))

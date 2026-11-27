@@ -1,14 +1,17 @@
 from django.contrib import messages
 from django.contrib.messages.views import SuccessMessageMixin
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
+from django.utils.formats import number_format
 from django.views.generic import CreateView, DeleteView, ListView, RedirectView, UpdateView
 
 from apps.accounts.mixins import SoloJuntaDirectivaMixin
 
 from .forms import (
-    BebidaForm, CategoríaBebidaForm, StockBebidaForm, StockCamisetaForm, VentaBebidaForm, VentaCamisetaForm)
+    BebidaForm, CategoríaBebidaForm, LíneasVentaFormSet, StockBebidaForm, StockCamisetaForm, VentaAmbigúForm,
+    VentaBebidaForm, VentaCamisetaForm)
 from .models import Bebida, Camiseta, CategoríaBebida, StockBebida, StockCamiseta, VentaBebida, VentaCamiseta
 
 
@@ -105,7 +108,6 @@ class BebidaListView(AmbigúMixin, ListView):
 
     model = Bebida
     template_name = 'ventas/bebida_list.html'
-    context_object_name = 'bebidas'
 
     def get_queryset(self):
         return super().get_queryset().select_related('categoría').con_stock()
@@ -135,7 +137,6 @@ class BebidaDeleteView(EliminarMixin, DeleteView):
 class CategoríaBebidaListView(AmbigúMixin, ListView):
     model = CategoríaBebida
     template_name = 'ventas/categoria_list.html'
-    context_object_name = 'categorías'
 
     def get_queryset(self):
         return super().get_queryset().prefetch_related('bebidas')
@@ -167,7 +168,6 @@ class StockBebidaListView(AmbigúMixin, ListView):
 
     model = StockBebida
     template_name = 'ventas/stock_list.html'
-    context_object_name = 'entradas'
 
     def get_queryset(self):
         return super().get_queryset().select_related('bebida', 'registrado_por')
@@ -176,6 +176,7 @@ class StockBebidaListView(AmbigúMixin, ListView):
 class StockBebidaCreateView(AmbigúMixin, FormularioMixin, RegistradoPorMixin, CreateView):
     model = StockBebida
     form_class = StockBebidaForm
+    template_name = 'ventas/stock_bebida_form.html'
     nombre = 'una compra de bebida'
     sección = 'stock_bebidas'
     success_message = 'Compra de %(cantidad)s × %(bebida)s registrada.'
@@ -184,6 +185,7 @@ class StockBebidaCreateView(AmbigúMixin, FormularioMixin, RegistradoPorMixin, C
 class StockBebidaUpdateView(AmbigúMixin, FormularioMixin, UpdateView):
     model = StockBebida
     form_class = StockBebidaForm
+    template_name = 'ventas/stock_bebida_form.html'
     sección = 'stock_bebidas'
     success_message = 'Compra de %(cantidad)s × %(bebida)s actualizada.'
 
@@ -198,24 +200,59 @@ class VentaBebidaListView(AmbigúMixin, ListView):
 
     model = VentaBebida
     template_name = 'ventas/venta_list.html'
-    context_object_name = 'ventas'
 
     def get_queryset(self):
         return super().get_queryset().select_related('bebida', 'registrado_por')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['total'] = sum(venta.importe for venta in context['ventas'])
+        context['total'] = sum(venta.importe for venta in context['object_list'])
         return context
 
 
-class VentaBebidaCreateView(AmbigúMixin, FormularioMixin, RegistradoPorMixin, CreateView):
+class VentaBebidaCreateView(AmbigúMixin, FormularioMixin, CreateView):
+    """Una venta en barra puede llevar varias bebidas: la fecha y la forma de pago se
+    piden una vez y se apuntan en cada una."""
+
     model = VentaBebida
-    form_class = VentaBebidaForm
-    template_name = 'ventas/venta_form.html'
+    form_class = VentaAmbigúForm
+    template_name = 'ventas/venta_bebida_form.html'
     nombre = 'una venta'
     sección = 'ventas_bebidas'
-    success_message = 'Venta de %(cantidad)s × %(bebida)s registrada.'
+
+    def get_object(self, queryset=None):
+        return None
+
+    def get_líneas(self):
+        return LíneasVentaFormSet(self.request.POST or None, prefix='lineas')
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault('líneas', self.get_líneas())
+        return super().get_context_data(**kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.object = None
+        form = self.get_form()
+        líneas = self.get_líneas()
+        # Las líneas se validan aunque falle lo común, para enseñar todos los errores a la vez;
+        # sin fecha válida, eso sí, no se mira el stock.
+        válido = form.is_valid()
+        líneas.aplicar(form.cleaned_data.get('fecha'), form.cleaned_data.get('forma_pago', ''),
+                       form.cleaned_data.get('tarifa'))
+        if líneas.is_valid() and válido:
+            return self.guardar(líneas)
+        return self.render_to_response(self.get_context_data(form=form, líneas=líneas))
+
+    @transaction.atomic
+    def guardar(self, líneas):
+        ventas = líneas.save(commit=False)
+        for venta in ventas:
+            venta.registrado_por = self.request.user
+            venta.save()
+        importe = sum(venta.importe for venta in ventas)
+        detalle = ', '.join(f'{venta.cantidad} × {venta.bebida}' for venta in ventas)
+        messages.success(self.request, f'Venta de {detalle} registrada: {number_format(importe, 2)} €.')
+        return redirect(self.sección)
 
 
 class VentaBebidaUpdateView(AmbigúMixin, FormularioMixin, UpdateView):
@@ -236,7 +273,6 @@ class CamisetaListView(CamisetasMixin, ListView):
 
     model = Camiseta
     template_name = 'ventas/camiseta_list.html'
-    context_object_name = 'camisetas'
 
     def get_queryset(self):
         return super().get_queryset().con_stock()
@@ -247,7 +283,6 @@ class StockCamisetaListView(CamisetasMixin, ListView):
 
     model = StockCamiseta
     template_name = 'ventas/stock_camiseta_list.html'
-    context_object_name = 'entradas'
 
     def get_queryset(self):
         return super().get_queryset().select_related('camiseta', 'registrado_por')
@@ -278,14 +313,13 @@ class VentaCamisetaListView(CamisetasMixin, ListView):
 
     model = VentaCamiseta
     template_name = 'ventas/venta_camiseta_list.html'
-    context_object_name = 'ventas'
 
     def get_queryset(self):
         return super().get_queryset().select_related('camiseta', 'registrado_por')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['total'] = sum(venta.importe for venta in context['ventas'])
+        context['total'] = sum(venta.importe for venta in context['object_list'])
         return context
 
 

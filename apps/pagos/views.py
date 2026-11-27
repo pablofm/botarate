@@ -13,7 +13,6 @@ from .models import Pago
 class PagoListView(SoloJuntaDirectivaMixin, ListView):
     model = Pago
     template_name = 'pagos/pago_list.html'
-    context_object_name = 'pagos'
 
     def get_queryset(self):
         return super().get_queryset().select_related('alumno__socio', 'curso', 'registrado_por')

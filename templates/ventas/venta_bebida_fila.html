@@ -1,0 +1,11 @@
+{% load django_bootstrap5 %}
+<tr class="línea-venta">
+    <td>{% for campo in línea.hidden_fields %}{{ campo }}{% endfor %}{% bootstrap_form_errors línea type='non_fields' %}{% bootstrap_field línea.bebida show_label=False wrapper_class='mb-0' %}</td>
+    <td>{% bootstrap_field línea.cantidad show_label=False wrapper_class='mb-0' %}</td>
+    <td class="text-end align-middle importe-línea">—</td>
+    <td class="text-end">
+        <button type="button" class="btn btn-sm btn-link link-danger quitar-línea" aria-label="Quitar esta bebida">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+    </td>
+</tr>
