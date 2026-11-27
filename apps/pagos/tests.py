@@ -10,7 +10,7 @@ from apps.clases.models import Alumno, Curso, DíaSemana, Matrícula, Sesión, T
 from apps.socios.models import Socio
 
 from .context_processors import matrículas_por_pagar
-from .models import FormaPago, Modalidad, Pago, sumar_meses
+from .models import FormaPago, Modalidad, Pago, previsión_de_ingresos, sumar_meses
 
 
 class PagoTests(TestCase):
@@ -168,6 +168,72 @@ class PagoTests(TestCase):
             reverse('pago_nuevo'), {'alumno': self.alumna.pk, 'curso': self.curso.pk}).context['form']
 
         self.assertEqual((formulario.initial['alumno'], formulario.initial['curso']), (self.alumna.pk, self.curso.pk))
+
+    def test_la_ficha_del_curso_resume_sus_ingresos(self):
+        self.client.post(reverse('pago_nuevo'), self.datos())
+        self.client.post(reverse('pago_nuevo'), self.datos(desde='2026-11-01', forma_pago=FormaPago.DATÁFONO))
+        self.client.post(reverse('pago_nuevo'), self.datos(
+            modalidad=Modalidad.TRIMESTRAL, desde='2026-12-01', importe='120.00', forma_pago=FormaPago.DATÁFONO))
+        otra = Alumno.objects.create(socio=Socio.objects.create(
+            nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com'))
+        otra.cursos.add(self.otro_curso)
+        self.client.post(reverse('pago_nuevo'), self.datos(alumno=otra.pk, curso=self.otro_curso.pk))
+
+        ingresos = self.client.get(reverse('curso_detalle', args=[self.curso.pk])).context['ingresos']
+
+        self.assertEqual((ingresos['pagos'], ingresos['importe']), (3, Decimal('210.00')))
+        self.assertEqual(
+            [(fila['nombre'], fila['pagos'], fila['importe']) for fila in ingresos['por_modalidad']],
+            [('Mensual', 2, Decimal('90.00')), ('Trimestral', 1, Decimal('120.00'))])
+        self.assertEqual(ingresos['total'], ingresos['importe'] + ingresos['quedan']['importe'])
+
+    def nueva_alumna(self, nombre, documento, **matrícula):
+        alumna = Alumno.objects.create(socio=Socio.objects.create(
+            nombre=nombre, documento=documento, teléfono='600 000 000', email=f'{documento}@example.com'))
+        Matrícula.objects.create(alumno=alumna, curso=self.curso, **matrícula)
+        return alumna
+
+    def pagar(self, alumna, modalidad, desde, importe):
+        Pago.objects.create(alumno=alumna, curso=self.curso, modalidad=modalidad, desde=desde,
+                            importe=Decimal(importe), forma_pago=FormaPago.EFECTIVO,
+                            registrado_por=self.administrativo)
+
+    def test_lo_que_queda_supone_que_cada_alumna_paga_como_en_su_último_pago(self):
+        # Ana pasó de mensual a trimestral: le quedan de marzo a junio, dos trimestres.
+        self.pagar(self.alumna, Modalidad.MENSUAL, datetime.date(2026, 11, 1), '45')
+        self.pagar(self.alumna, Modalidad.TRIMESTRAL, datetime.date(2026, 12, 1), '120')
+        # Eva paga clases sueltas: le quedan los 31 miércoles desde hoy hasta junio.
+        eva = self.nueva_alumna('Eva Gil', 'X1234567L')
+        self.pagar(eva, Modalidad.CLASE, datetime.date(2026, 11, 25), '15')
+        # Lola pagó septiembre y nada más: se le cuentan también los meses que debe.
+        lola = self.nueva_alumna('Lola Paz', '00000000T')
+        self.pagar(lola, Modalidad.MENSUAL, datetime.date(2026, 9, 1), '45')
+        # Sin pagos no se sabe cómo pagará; exenta, no paga.
+        self.nueva_alumna('Rosa Sanz', '11111111H')
+        exenta = self.nueva_alumna('Inés Mar', '22222222J', exento_pago=True)
+        self.pagar(exenta, Modalidad.MENSUAL, datetime.date(2026, 9, 1), '45')
+
+        quedan = previsión_de_ingresos(self.curso, datetime.date(2026, 12, 1))
+
+        self.assertEqual(
+            [(fila['nombre'], fila['pagos'], fila['importe']) for fila in quedan['por_modalidad']],
+            [('Una clase', 31, Decimal('465')), ('Mensual', 9, Decimal('405')), ('Trimestral', 2, Decimal('240'))])
+        self.assertEqual((quedan['pagos'], quedan['importe'], quedan['sin_pagos']), (42, Decimal('1110'), 1))
+
+    def test_a_un_curso_finalizado_no_le_queda_nada(self):
+        self.pagar(self.alumna, Modalidad.MENSUAL, datetime.date(2026, 9, 1), '45')
+        self.curso.finalizado = True
+
+        self.assertEqual(previsión_de_ingresos(self.curso, datetime.date(2026, 10, 1))['importe'], 0)
+
+    def test_el_profesorado_no_ve_los_ingresos_del_curso(self):
+        self.client.post(reverse('pago_nuevo'), self.datos())
+        self.client.force_login(self.profesor)
+
+        ficha = self.client.get(reverse('curso_detalle', args=[self.curso.pk]))
+
+        self.assertNotIn('ingresos', ficha.context)
+        self.assertNotContains(ficha, 'Ingresos')
 
     def test_el_pago_se_conserva_aunque_se_desmatricule(self):
         self.client.post(reverse('pago_nuevo'), self.datos())

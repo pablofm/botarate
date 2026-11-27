@@ -35,8 +35,10 @@
     {% endwith %}
 </p>
 
-<h2 class="h5 mt-4">Alumnas ({{ object.matrículas.all|length }})</h2>
-<div class="table-responsive col-lg-8 col-xl-6">
+<div class="row g-4 mt-0">
+<div class="col-lg-6">
+<h2 class="h5">Alumnas ({{ object.matrículas.all|length }})</h2>
+<div class="table-responsive">
     <table class="table table-sm table-hover align-middle">
         <thead>
             <tr>
@@ -85,6 +87,75 @@
             {% endfor %}
         </tbody>
     </table>
+</div>
+</div>
+
+{% if user.junta_directiva %}
+<div class="col-lg-6">
+<h2 class="h5">Ingresos</h2>
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col" class="w-100">Concepto</th>
+                <th scope="col" class="text-end">Pagos</th>
+                <th scope="col" class="text-end">Importe</th>
+            </tr>
+        </thead>
+        {% if ingresos.pagos %}
+        <tbody>
+            <tr><th scope="rowgroup" colspan="3" class="small text-body-secondary fw-normal">Cobrado</th></tr>
+            {% for fila in ingresos.por_modalidad %}
+            <tr>
+                <td class="ps-3">{{ fila.nombre }}</td>
+                <td class="text-end">{{ fila.pagos }}</td>
+                <td class="text-end text-nowrap">{{ fila.importe }} €</td>
+            </tr>
+            {% endfor %}
+            <tr class="fw-semibold">
+                <td class="ps-3">Total cobrado</td>
+                <td class="text-end">{{ ingresos.pagos }}</td>
+                <td class="text-end text-nowrap">{{ ingresos.importe }} €</td>
+            </tr>
+        </tbody>
+        <tbody>
+            <tr><th scope="rowgroup" colspan="3" class="small text-body-secondary fw-normal">Potencialmente quedan</th></tr>
+            {% for fila in ingresos.quedan.por_modalidad %}
+            <tr>
+                <td class="ps-3">{{ fila.nombre }}</td>
+                <td class="text-end">{{ fila.pagos }}</td>
+                <td class="text-end text-nowrap">{{ fila.importe }} €</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="3" class="ps-3 text-body-secondary">Nada más por cobrar.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="fw-semibold">
+                <th scope="row">Total a final de curso</th>
+                <td class="text-end">{{ ingresos.pagos|add:ingresos.quedan.pagos }}</td>
+                <td class="text-end text-nowrap">{{ ingresos.total }} €</td>
+            </tr>
+        </tfoot>
+        {% else %}
+        <tbody>
+            <tr>
+                <td colspan="3" class="text-body-secondary">Este curso todavía no tiene pagos registrados.</td>
+            </tr>
+        </tbody>
+        {% endif %}
+    </table>
+</div>
+<p class="small text-body-secondary">
+    Lo que queda es una estimación: supone que cada alumna sigue pagando como en su último pago hasta el final del curso.
+    {% if ingresos.quedan.sin_pagos %}
+    No cuenta {{ ingresos.quedan.sin_pagos }} alumna{{ ingresos.quedan.sin_pagos|pluralize }} que aún no ha{{ ingresos.quedan.sin_pagos|pluralize:"n" }} pagado nada.
+    {% endif %}
+</p>
+</div>
+{% endif %}
 </div>
 
 {% if user.junta_directiva %}

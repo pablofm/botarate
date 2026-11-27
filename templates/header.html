@@ -7,16 +7,40 @@
         </a>
         {% if user.is_authenticated %}
         <ul class="navbar-nav flex-row flex-wrap gap-3 me-auto">
+            {% if user.junta_directiva %}
             <li class="nav-item">
                 <a class="nav-link{% if vista == 'socios' %} active{% endif %}"
                    {% if vista == 'socios' %}aria-current="page"{% endif %}
                    href="{% url 'socios' %}">Socias</a>
             </li>
+            <li class="nav-item dropdown">
+                <a class="nav-link dropdown-toggle{% if vista == 'clases' or vista == 'pagos' or vista == 'matriculas' or vista == 'alumno_matricular' %} active{% endif %}"
+                   href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Docencia</a>
+                <ul class="dropdown-menu">
+                    <li>
+                        <a class="dropdown-item{% if vista == 'clases' %} active{% endif %}"
+                           {% if vista == 'clases' %}aria-current="page"{% endif %}
+                           href="{% url 'clases' %}">Clases</a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item{% if vista == 'pagos' %} active{% endif %}"
+                           {% if vista == 'pagos' %}aria-current="page"{% endif %}
+                           href="{% url 'pagos' %}">Pagos</a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item{% if vista == 'matriculas' or vista == 'alumno_matricular' %} active{% endif %}"
+                           {% if vista == 'matriculas' or vista == 'alumno_matricular' %}aria-current="page"{% endif %}
+                           href="{% url 'matriculas' %}">Matrículas</a>
+                    </li>
+                </ul>
+            </li>
+            {% else %}
             <li class="nav-item">
                 <a class="nav-link{% if vista == 'clases' %} active{% endif %}"
                    {% if vista == 'clases' %}aria-current="page"{% endif %}
                    href="{% url 'clases' %}">Clases</a>
             </li>
+            {% endif %}
             <li class="nav-item">
                 {% if request.resolver_match.route|slice:':11' == 'calendario/' %}
                 <a class="nav-link active" aria-current="page" href="{% url 'calendario' %}">Calendario</a>
@@ -25,18 +49,6 @@
                 {% endif %}
             </li>
             {% if user.junta_directiva %}
-            <li class="nav-item">
-                <a class="nav-link{% if vista == 'pagos' %} active{% endif %}"
-                   {% if vista == 'pagos' %}aria-current="page"{% endif %}
-                   href="{% url 'pagos' %}">Pagos</a>
-            </li>
-            <li class="nav-item">
-                {% if vista == 'matriculas' or vista == 'alumno_matricular' %}
-                <a class="nav-link active" aria-current="page" href="{% url 'matriculas' %}">Matrículas</a>
-                {% else %}
-                <a class="nav-link" href="{% url 'matriculas' %}">Matrículas</a>
-                {% endif %}
-            </li>
             {% with ruta=request.resolver_match.route %}
             <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle{% if ruta|slice:':7' == 'ventas/' %} active{% endif %}"

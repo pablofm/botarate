@@ -3,13 +3,14 @@ from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Prefetch, ProtectedError
+from django.db.models import Count, Prefetch, ProtectedError, Sum
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, DetailView, FormView, ListView, UpdateView, View
 
 from apps.accounts.mixins import SoloJuntaDirectivaMixin
+from apps.pagos.models import Modalidad, previsión_de_ingresos
 
 from .forms import ClaseForm, CursoForm, MatricularAlumnaForm, SesiónFormSet, TerminarClaseForm
 from .models import Alumno, Clase, Curso, Matrícula
@@ -22,23 +23,23 @@ class DashboardView(ListView):
     def get_queryset(self):
         # Primero los que están en curso y luego los finalizados; dentro de cada grupo, por
         # nombre en orden alfabético, con anuales y puntuales mezclados.
-        return (super().get_queryset()
+        # El profesorado solo ve los cursos que da; la junta directiva, todos.
+        return (Curso.objects.gestionables_por(self.request.user)
                 .select_related('profesor_principal')
                 .prefetch_related('sesiones')
-                .annotate(total_alumnos=Count('alumnos'))
+                .annotate(total_alumnos=Count('alumnos', distinct=True))
                 .order_by('finalizado', 'nombre'))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         usuario = self.request.user
-        gestionables = set(Curso.objects.gestionables_por(usuario).values_list('pk', flat=True))
         # Solo puede haber una clase abierta por profesor, así que basta con buscarla una vez.
         abierta = Clase.objects.filter(profesor=usuario, fin__isnull=True).first()
 
         cursos = list(context['object_list'])
         for curso in cursos:
             curso.clase_abierta = abierta if abierta and abierta.curso_id == curso.pk else None
-            curso.puede_iniciar_clase = abierta is None and curso.pk in gestionables and not curso.finalizado
+            curso.puede_iniciar_clase = abierta is None and not curso.finalizado
 
         context['object_list'] = cursos
         return context
@@ -50,7 +51,8 @@ class CursoDetailView(DetailView):
 
     def get_queryset(self):
         clases = Clase.objects.select_related('profesor').prefetch_related('asistentes__socio')
-        return (super().get_queryset()
+        # Un curso que no da es, para un profesor, como si no existiera: 404.
+        return (Curso.objects.gestionables_por(self.request.user)
                 .select_related('profesor_principal')
                 .prefetch_related(
                     'sesiones',
@@ -64,7 +66,23 @@ class CursoDetailView(DetailView):
             # Para el diálogo de eliminar: los pagos impiden borrar el curso, así que se enseñan.
             context['pagos'] = self.object.pagos.select_related('alumno__socio')
             context['total_asistencias'] = sum(len(clase.asistentes.all()) for clase in self.object.clases.all())
+            context['ingresos'] = self.resumen_de_ingresos()
         return context
+
+    def resumen_de_ingresos(self):
+        """Lo cobrado por el curso, por modalidad, y lo que potencialmente queda por cobrar."""
+        pagos = self.object.pagos.order_by()
+        filas = {fila['modalidad']: fila for fila in pagos.values('modalidad').annotate(
+            pagos=Count('pk'), importe=Sum('importe'))}
+        quedan = previsión_de_ingresos(self.object, timezone.localdate())
+        cobrado = pagos.aggregate(pagos=Count('pk'), importe=Sum('importe'))
+        return {
+            'por_modalidad': [{'nombre': modalidad.label, **filas[modalidad.value]}
+                              for modalidad in Modalidad if modalidad.value in filas],
+            **cobrado,
+            'quedan': quedan,
+            'total': (cobrado['importe'] or 0) + quedan['importe'],
+        }
 
 
 class CursoFormMixin(SoloJuntaDirectivaMixin):

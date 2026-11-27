@@ -5,19 +5,20 @@ from django.contrib.auth.decorators import login_not_required
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Count, F, Func, Min, Q, Value
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.views.generic import CreateView, ListView, TemplateView, UpdateView, View
 
+from apps.accounts.mixins import SoloJuntaDirectivaMixin
 from apps.clases.models import Matrícula
 
 from .forms import NotaForm, SocioForm
 from .models import Nota, Socio
 
 
-class SocioListView(ListView):
+class SocioListView(SoloJuntaDirectivaMixin, ListView):
     model = Socio
     template_name = 'socios/socio_list.html'
 
@@ -102,7 +103,7 @@ class SocioListView(ListView):
         return {'sentido': sentido, 'url': f'?{urlencode(parámetros)}'}
 
 
-class SocioUpdateView(SuccessMessageMixin, UpdateView):
+class SocioUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
     """Corrige la ficha de una socia ya dada de alta, desde el listado."""
 
     model = Socio
@@ -126,7 +127,7 @@ class SocioUpdateView(SuccessMessageMixin, UpdateView):
         return reverse('socios')
 
 
-class InvitadaComunidadView(View):
+class InvitadaComunidadView(SoloJuntaDirectivaMixin, View):
     """Marca o desmarca desde el listado que a la socia ya se la invitó a la comunidad.
 
     Se manda el valor, no «cambiar»: así dos clics seguidos o dos pestañas abiertas no
@@ -143,7 +144,7 @@ class InvitadaComunidadView(View):
         return JsonResponse({'invitada_comunidad': socio.invitada_comunidad})
 
 
-class NotaCreateView(SuccessMessageMixin, CreateView):
+class NotaCreateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, CreateView):
     """Apunta en la bitácora de una socia una interacción con ella."""
 
     model = Nota
@@ -167,25 +168,38 @@ class NotaCreateView(SuccessMessageMixin, CreateView):
         return reverse('socio_editar', args=[self.socio.pk])
 
 
-@method_decorator(login_not_required, name='dispatch')
-class SocioCreateView(SuccessMessageMixin, CreateView):
-    """La portada: cualquiera puede hacerse socio, que es a donde apunta el QR."""
+class AltaSocioMixin(SuccessMessageMixin):
+    """El formulario de alta, que es el mismo en la portada y para la junta directiva."""
 
     model = Socio
     form_class = SocioForm
     template_name = 'socios/socio_form.html'
-    success_message = '%(nombre)s se ha dado de alta como socia.'
+
+
+@method_decorator(login_not_required, name='dispatch')
+class PortadaView(AltaSocioMixin, CreateView):
+    """La portada: cualquiera puede hacerse socia, que es a donde apunta el QR.
+
+    Quien ya ha entrado no viene a darse de alta, así que va directa a los cursos.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            return redirect('dashboard')
+        return super().dispatch(request, *args, **kwargs)
 
     def get_success_url(self):
         # Quien llega por el QR no tiene acceso al resto de la aplicación.
-        if self.request.user.is_authenticated:
-            return reverse('socios')
         return reverse('alta_hecha')
 
-    def get_success_message(self, cleaned_data):
-        if not self.request.user.is_authenticated:
-            return ''
-        return super().get_success_message(cleaned_data)
+
+class SocioCreateView(SoloJuntaDirectivaMixin, AltaSocioMixin, CreateView):
+    """La junta directiva da de alta a una socia desde el listado."""
+
+    success_message = '%(nombre)s se ha dado de alta como socia.'
+
+    def get_success_url(self):
+        return reverse('socios')
 
 
 @method_decorator(login_not_required, name='dispatch')

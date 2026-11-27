@@ -160,12 +160,12 @@ class MatricularAlumnaTests(TestCase):
 
     def test_la_navegacion_conoce_el_rol_en_cualquier_pagina(self):
         """El context processor da el rol también donde la vista no lo calcula."""
-        socios = reverse('socios')
+        clases = reverse('clases')
 
-        self.assertContains(self.client.get(socios), 'Matrículas')
+        self.assertContains(self.client.get(clases), 'Matrículas')
 
         self.client.force_login(self.profesor)
-        self.assertNotContains(self.client.get(socios), 'Matrículas')
+        self.assertNotContains(self.client.get(clases), 'Matrículas')
 
 
 class ClaseListTests(TestCase):
@@ -330,6 +330,8 @@ class PáginasTests(TestCase):
     def test_el_listado_de_socias_indica_a_qué_cursos_van(self):
         Socio.objects.create(
             nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com')
+        self.client.force_login(get_user_model().objects.create_user(
+            email='admin@botarate.es', password='x', is_active=True, junta_directiva=True))
 
         respuesta = self.client.get(reverse('socios'))
 
@@ -813,6 +815,38 @@ class CursoFinalizadoTests(TestCase):
         self.assertTrue(self.curso.finalizado)
         self.assertEqual(list(self.curso.alumnos.all()), [self.alumna])
 
+    def test_el_profesorado_solo_ve_los_cursos_que_da(self):
+        sustituto = get_user_model().objects.create_user(
+            email='sustituto@botarate.es', password='x', is_active=True, es_profesor=True)
+        otro = Curso.objects.create(
+            nombre='Máscara', mes_inicio=datetime.date(2026, 9, 1), mes_fin=datetime.date(2027, 6, 1),
+            días_semana=[DíaSemana.LUNES], hora_inicio=datetime.time(18), hora_fin=datetime.time(19),
+            profesor_principal=self.administrativo)
+        otro.profesores_sustitutos.add(sustituto)
+
+        for usuario, suyos in ((self.profesor, {self.curso}), (sustituto, {otro})):
+            with self.subTest(usuario=usuario):
+                self.client.force_login(usuario)
+                self.assertEqual(set(self.client.get(reverse('dashboard')).context['object_list']), suyos)
+                for curso in (self.curso, otro):
+                    estado = self.client.get(reverse('curso_detalle', args=[curso.pk])).status_code
+                    self.assertEqual(estado, 200 if curso in suyos else 404)
+
+    def test_la_junta_directiva_ve_todos_los_cursos(self):
+        self.client.force_login(self.administrativo)
+
+        self.assertEqual(len(self.client.get(reverse('dashboard')).context['object_list']), Curso.objects.count())
+
+    def test_los_sustitutos_no_multiplican_el_número_de_alumnas(self):
+        for email in ('a@botarate.es', 'b@botarate.es'):
+            self.curso.profesores_sustitutos.add(get_user_model().objects.create_user(
+                email=email, password='x', is_active=True, es_profesor=True))
+        self.client.force_login(self.profesor)
+
+        curso = self.client.get(reverse('dashboard')).context['object_list'][0]
+
+        self.assertEqual(curso.total_alumnos, 1)
+
     def test_al_crear_no_se_ofrece_finalizarlo(self):
         self.client.force_login(self.administrativo)
 
@@ -820,7 +854,7 @@ class CursoFinalizadoTests(TestCase):
 
     def test_el_dashboard_pone_primero_los_cursos_en_curso(self):
         Curso.objects.filter(nombre__in=['Melodrama', 'Clown avanzado']).update(finalizado=True)
-        self.client.force_login(self.profesor)
+        self.client.force_login(self.administrativo)
 
         cursos = list(self.client.get(reverse('dashboard')).context['object_list'])
 

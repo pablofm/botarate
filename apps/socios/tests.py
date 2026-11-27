@@ -25,20 +25,28 @@ class PortadaPúblicaTests(TestCase):
     """La portada es el alta de socios: se llega por el QR, sin cuenta ninguna."""
 
     def test_cualquiera_puede_ver_el_formulario_de_alta(self):
-        respuesta = self.client.get(reverse('socio_nuevo'))
+        respuesta = self.client.get(reverse('portada'))
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, 'Hazte socia de Botarate')
 
     def test_el_alta_sin_cuenta_acaba_en_la_página_de_gracias(self):
-        respuesta = self.client.post(reverse('socio_nuevo'), ALTA)
+        respuesta = self.client.post(reverse('portada'), ALTA)
 
         self.assertRedirects(respuesta, reverse('alta_hecha'))
         self.assertEqual(Socio.objects.get().nombre, 'Ana Ruiz')
         self.assertContains(self.client.get(reverse('alta_hecha')), 'Ya eres socia')
 
+    def test_quien_ya_ha_entrado_va_directa_a_los_cursos(self):
+        self.client.force_login(get_user_model().objects.create_user(
+            email='profe@botarate.es', password='x', is_active=True))
+
+        self.assertRedirects(self.client.get(reverse('portada')), reverse('dashboard'))
+        self.assertRedirects(self.client.post(reverse('portada'), ALTA), reverse('dashboard'))
+        self.assertFalse(Socio.objects.exists())
+
     def test_el_resto_de_la_aplicación_sigue_pidiendo_entrar(self):
-        for nombre in ('dashboard', 'socios', 'alumno_matricular'):
+        for nombre in ('dashboard', 'socios', 'socio_nuevo', 'alumno_matricular'):
             with self.subTest(url=nombre):
                 respuesta = self.client.get(reverse(nombre))
                 self.assertRedirects(
@@ -47,9 +55,9 @@ class PortadaPúblicaTests(TestCase):
 
 class SocioTests(TestCase):
     def setUp(self):
-        self.profesor = get_user_model().objects.create_user(
-            email='profe@botarate.es', password='x', is_active=True)
-        self.client.force_login(self.profesor)
+        self.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
+        self.client.force_login(self.junta)
 
     def test_alta_de_socia_con_dni_normalizado(self):
         respuesta = self.client.post(reverse('socio_nuevo'), {**ALTA, 'documento': 'x1234567-l'})
@@ -94,15 +102,15 @@ class SocioTests(TestCase):
 class BuscadorSociosTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.profesor = get_user_model().objects.create_user(
-            email='profe@botarate.es', password='x', is_active=True)
+        cls.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
         Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
         Socio.objects.create(
             nombre='Eva Gil', documento='X1234567L', teléfono='611 999 888', email='eva@correo.es')
 
     def setUp(self):
-        self.client.force_login(self.profesor)
+        self.client.force_login(self.junta)
 
     def nombres(self, búsqueda):
         respuesta = self.client.get(reverse('socios'), {'q': búsqueda})
@@ -148,8 +156,8 @@ class BuscadorSociosTests(TestCase):
 class OrdenSociosTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.profesor = get_user_model().objects.create_user(
-            email='profe@botarate.es', password='x', is_active=True)
+        cls.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
         cls.ana = Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
         cls.eva = Socio.objects.create(
@@ -162,7 +170,7 @@ class OrdenSociosTests(TestCase):
                 fecha_alta=datetime.datetime(2026, 9, día, tzinfo=datetime.timezone.utc))
 
         horario = {'días_semana': [DíaSemana.LUNES], 'hora_inicio': datetime.time(18, 0),
-                   'hora_fin': datetime.time(20, 0), 'profesor_principal': cls.profesor,
+                   'hora_fin': datetime.time(20, 0), 'profesor_principal': cls.junta,
                    'mes_inicio': datetime.date(2026, 9, 1), 'mes_fin': datetime.date(2027, 6, 1)}
         acrobacia = Curso.objects.create(nombre='Acrobacia', **horario)
         clown = Curso.objects.create(nombre='Clown', **horario)
@@ -178,7 +186,7 @@ class OrdenSociosTests(TestCase):
         Socio.objects.filter(pk=cls.zoe.pk).update(invitada_comunidad=True)
 
     def setUp(self):
-        self.client.force_login(self.profesor)
+        self.client.force_login(self.junta)
 
     def nombres(self, orden, búsqueda=''):
         respuesta = self.client.get(reverse('socios'), {'orden': orden, 'q': búsqueda})
@@ -229,14 +237,14 @@ class ConsentimientosTests(TestCase):
         for obligatorio in ('acepta_tratamiento_datos', 'acepta_inscripción'):
             with self.subTest(campo=obligatorio):
                 respuesta = self.client.post(
-                    reverse('socio_nuevo'), {**ALTA, obligatorio: ''})
+                    reverse('portada'), {**ALTA, obligatorio: ''})
 
                 self.assertFormError(
                     respuesta.context['form'], obligatorio, 'Este campo es obligatorio.')
                 self.assertFalse(Socio.objects.exists())
 
     def test_guarda_lo_aceptado_y_lo_no_aceptado(self):
-        self.client.post(reverse('socio_nuevo'), {**ALTA, 'quiere_whatsapp': 'on'})
+        self.client.post(reverse('portada'), {**ALTA, 'quiere_whatsapp': 'on'})
 
         socia = Socio.objects.get()
         self.assertTrue(socia.acepta_tratamiento_datos)
@@ -245,7 +253,7 @@ class ConsentimientosTests(TestCase):
         self.assertFalse(socia.quiere_comunicaciones)
 
     def test_el_formulario_enseña_los_cuatro_consentimientos(self):
-        respuesta = self.client.get(reverse('socio_nuevo'))
+        respuesta = self.client.get(reverse('portada'))
 
         self.assertContains(respuesta, 'Legales')
         self.assertContains(respuesta, 'Comunicaciones')
@@ -259,13 +267,13 @@ class NotasTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.profesor = get_user_model().objects.create_user(
-            email='profe@botarate.es', password='x', is_active=True)
+        cls.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
         cls.socia = Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
 
     def setUp(self):
-        self.client.force_login(self.profesor)
+        self.client.force_login(self.junta)
 
     def test_el_listado_y_la_ficha_ofrecen_añadir_nota(self):
         añadir = reverse('nota_nueva', args=[self.socia.pk])
@@ -274,7 +282,7 @@ class NotasTests(TestCase):
         self.assertContains(self.client.get(reverse('socio_editar', args=[self.socia.pk])), añadir)
 
     def test_el_listado_muestra_las_notas_previas(self):
-        Nota.objects.create(socio=self.socia, autor=self.profesor, texto='Pregunta por el curso de clown.')
+        Nota.objects.create(socio=self.socia, autor=self.junta, texto='Pregunta por el curso de clown.')
 
         listado = self.client.get(reverse('socios'))
 
@@ -343,7 +351,7 @@ class NotasTests(TestCase):
         ficha = reverse('socio_editar', args=[self.socia.pk])
         self.assertRedirects(respuesta, ficha)
         nota = Nota.objects.get()
-        self.assertEqual((nota.socio, nota.autor), (self.socia, self.profesor))
+        self.assertEqual((nota.socio, nota.autor), (self.socia, self.junta))
         self.assertEqual(nota.fecha, datetime.date(2026, 9, 10))
         self.assertContains(self.client.get(ficha), 'Llamó para preguntar por el curso de clown.')
 
@@ -375,14 +383,14 @@ class InvitadaComunidadTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.profesor = get_user_model().objects.create_user(
-            email='profe@botarate.es', password='x', is_active=True)
+        cls.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
         cls.socia = Socio.objects.create(
             nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
         cls.url = reverse('socio_invitada', args=[cls.socia.pk])
 
     def setUp(self):
-        self.client.force_login(self.profesor)
+        self.client.force_login(self.junta)
 
     def test_marca_y_desmarca_desde_el_listado(self):
         respuesta = self.client.post(self.url, {'invitada_comunidad': 'on'})
@@ -471,14 +479,22 @@ class CursosEnLaFichaTests(TestCase):
         self.assertNotContains(respuesta, 'Clown')
         self.assertContains(respuesta, 'exenta de pago', count=1)
 
-    def test_el_profesorado_ve_los_cursos_pero_no_las_matrículas(self):
+    def test_el_profesorado_no_ve_a_las_socias(self):
         self.client.force_login(self.profesor)
+        socia = self.socia
 
-        respuesta = self.client.get(self.ficha)
-
-        self.assertContains(respuesta, reverse('curso_detalle', args=[self.acrobacia.pk]))
-        self.assertNotContains(respuesta, 'Editar matrícula')
-        self.assertNotContains(respuesta, 'exenta de pago')
+        self.assertNotContains(self.client.get(reverse('clases')), reverse('socios'))
+        for url in (reverse('socios'), reverse('socio_nuevo'), self.ficha, reverse('nota_nueva', args=[socia.pk])):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+        respuestas = (
+            self.client.post(self.ficha, {'nombre': 'Otra'}),
+            self.client.post(reverse('nota_nueva', args=[socia.pk]), {'fecha': '2026-11-27', 'texto': 'Hola'}),
+            self.client.post(reverse('socio_invitada', args=[socia.pk]), {'invitada_comunidad': 'on'}),
+        )
+        self.assertEqual([respuesta.status_code for respuesta in respuestas], [403, 403, 403])
+        socia.refresh_from_db()
+        self.assertEqual((socia.nombre, socia.notas.count(), socia.invitada_comunidad), ('Ana Ruiz', 0, False))
 
     def test_sin_matrículas_lo_dice(self):
         self.client.force_login(self.administrativo)

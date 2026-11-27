@@ -1,4 +1,6 @@
 import datetime
+import math
+from collections import defaultdict
 from decimal import Decimal
 
 from django.conf import settings
@@ -7,7 +9,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
-from apps.clases.models import Alumno, Curso
+from apps.clases.models import Alumno, Curso, Matrícula
 
 
 class Modalidad(models.TextChoices):
@@ -111,3 +113,57 @@ class Pago(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(importe__gt=0), name='pago_importe_positivo'),
         ]
+
+
+def meses_entre(primero, último):
+    """Cuántos meses naturales toca el periodo, contando el del principio y el del final."""
+    return (último.year - primero.year) * 12 + último.month - primero.month + 1
+
+
+def previsión_de_ingresos(curso, hoy):
+    """Lo que potencialmente queda por cobrar del curso hasta su último día, si cada
+    alumna sigue pagando como en su último pago.
+
+    Se mira cada matrícula no exenta desde el primer día que no tiene cubierto. Con pagos
+    por meses, cuentan también los meses que ya pasaron sin pagar, porque se deben; con
+    clases sueltas, solo las clases que quedan desde hoy, porque la que no se dio no se paga.
+    Un curso puntual se paga de una vez, así que a quien ya lo pagó no le queda nada.
+
+    Devuelve las filas por modalidad, el total y cuántas alumnas no entran en la cuenta
+    porque aún no han pagado nada y no hay forma de saber cómo pagarán.
+    """
+    vacía = {'por_modalidad': [], 'pagos': 0, 'importe': Decimal('0'), 'sin_pagos': 0}
+    último_día = curso.último_día
+    if curso.finalizado or not último_día:
+        return vacía
+
+    pagos_por_alumna = defaultdict(list)
+    for pago in curso.pagos.order_by('fecha', 'pk'):
+        pagos_por_alumna[pago.alumno_id].append(pago)
+
+    pagos, importes, sin_pagos = defaultdict(int), defaultdict(Decimal), 0
+    for matrícula in Matrícula.objects.filter(curso=curso, exento_pago=False):
+        suyos = pagos_por_alumna[matrícula.alumno_id]
+        if not suyos:
+            sin_pagos += 1
+            continue
+        último = max(suyos, key=lambda pago: pago.hasta)
+        if último.modalidad == Modalidad.PUNTUAL:
+            continue
+        desde = max(pago.hasta for pago in suyos) + datetime.timedelta(days=1)
+        if último.modalidad == Modalidad.CLASE:
+            desde = max(desde, hoy)
+            veces = sum(1 for días in range((último_día - desde).days + 1)
+                        if curso.se_imparte_el(desde + datetime.timedelta(days=días)))
+        elif desde <= último_día:
+            veces = math.ceil(meses_entre(desde, último_día) / MESES_POR_MODALIDAD[último.modalidad])
+        else:
+            veces = 0
+        if veces:
+            pagos[último.modalidad] += veces
+            importes[último.modalidad] += veces * último.importe
+
+    filas = [{'nombre': modalidad.label, 'pagos': pagos[modalidad], 'importe': importes[modalidad]}
+             for modalidad in Modalidad if modalidad in pagos]
+    return {**vacía, 'por_modalidad': filas, 'pagos': sum(pagos.values()),
+            'importe': sum(importes.values(), Decimal('0')), 'sin_pagos': sin_pagos}
