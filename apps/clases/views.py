@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, DetailView, FormView, ListView, UpdateView, View
 
 from apps.accounts.mixins import SoloJuntaDirectivaMixin
+from apps.pagos.context_processors import matrículas_por_pagar
 from apps.pagos.models import Modalidad, previsión_de_ingresos
 
 from .forms import ClaseForm, CursoForm, MatricularAlumnaForm, SesiónFormSet, TerminarClaseForm
@@ -39,10 +40,18 @@ class DashboardView(ListView):
         # Solo puede haber una clase abierta por profesor, así que basta con buscarla una vez.
         abierta = Clase.objects.filter(profesor=usuario, fin__isnull=True).first()
 
+        # Los cursos con alguna matrícula sin un pago que cubra hoy, los mismos del aviso de pagos.
+        # Los pagos son cosa de la junta directiva: el profesorado no los ve.
+        con_pagos_pendientes = set()
+        if usuario.junta_directiva:
+            sin_pagar, _ = matrículas_por_pagar(timezone.localdate())
+            con_pagos_pendientes = {pendiente['matrícula'].curso_id for pendiente in sin_pagar}
+
         cursos = list(context['object_list'])
         for curso in cursos:
             curso.clase_abierta = abierta if abierta and abierta.curso_id == curso.pk else None
             curso.puede_iniciar_clase = abierta is None and not curso.finalizado
+            curso.pagos_pendientes = curso.pk in con_pagos_pendientes
 
         context['object_list'] = cursos
         return context

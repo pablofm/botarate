@@ -36,7 +36,10 @@
                     <span class="badge rounded-pill text-bg-success fw-normal">{{ curso.estado_display }}</span>
                     {% endif %}
                 </td>
-                <td><a href="{% url 'curso_detalle' curso.pk %}">{{ curso.nombre }}</a></td>
+                <td>
+                    <a href="{% url 'curso_detalle' curso.pk %}">{{ curso.nombre }}</a>
+                    {% if curso.pagos_pendientes %}<span class="badge text-bg-danger fw-bold ms-2 avisos" title="Hay alumnas sin un pago que cubra hoy">!!<span class="visually-hidden"> Hay alumnas sin un pago que cubra hoy</span></span>{% endif %}
+                </td>
                 <td>
                     {% if curso.es_puntual %}
                     <ul class="list-unstyled mb-0">

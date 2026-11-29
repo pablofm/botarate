@@ -316,7 +316,7 @@ class VistasAmbigúTests(TestCase):
             with self.subTest(vista=vista):
                 html = self.client.get(reverse(vista)).content.decode()
                 # El aviso va en un modal que abre el botón rojo de la barra de navegación.
-                self.assertRegex(html, r'(?s)<button[^>]*btn-danger[^>]*data-bs-target="#avisos"[^>]*>!!!!</button>')
+                self.assertRegex(html, r'(?s)<button[^>]*btn-danger[^>]*data-bs-target="#avisos"[^>]*>!!</button>')
                 self.assertIn('Hay que comprar esta bebida', html)
                 self.assertIn('id="avisos-titulo">¡Importante!</h1>', html)
                 self.assertRegex(html, r'<h2[^>]*>Bebidas</h2>')

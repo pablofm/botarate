@@ -25,7 +25,8 @@
 }
 
 /* El botón de avisos de la barra de navegación tiene que verse: grande, con borde
-   y latiendo, para que nadie pase sin enterarse de que hay que comprar o cobrar. */
+   y latiendo, para que nadie pase sin enterarse de que hay que comprar o cobrar.
+   La marca de pagos pendientes de la lista de cursos (una etiqueta, no un botón) late igual. */
 .avisos {
     letter-spacing: .1em;
     line-height: 1.2;

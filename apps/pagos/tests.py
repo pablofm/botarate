@@ -417,6 +417,24 @@ class AvisoDePagosTests(TestCase):
         self.assertIn('Septiembre', aviso)
         self.assertNotIn('30/09/2026', aviso)
 
+    def cursos_marcados(self, usuario):
+        self.client.force_login(usuario)
+        with mock.patch('apps.clases.views.timezone.localdate', return_value=self.HOY):
+            cursos = self.client.get(reverse('dashboard')).context['object_list']
+        return {curso.nombre for curso in cursos if curso.pagos_pendientes}
+
+    def test_en_la_lista_de_cursos_se_marcan_los_que_tienen_pagos_pendientes(self):
+        # Ana no ha pagado Bufón; Melodrama no tiene a nadie.
+        self.assertEqual(self.cursos_marcados(self.administrativo), {'Bufón'})
+        self.assertContains(self.client.get(reverse('dashboard')), 'Hay alumnas sin un pago que cubra hoy')
+
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1))
+
+        self.assertEqual(self.cursos_marcados(self.administrativo), set())
+
+    def test_el_profesorado_no_ve_la_marca_de_pagos_pendientes(self):
+        self.assertEqual(self.cursos_marcados(self.profesor), set())
+
     def test_el_modal_de_avisos_tiene_las_tres_columnas_aunque_alguna_esté_vacía(self):
         # Sin pagos hay aviso de hoy; no hay nada próximo.
         self.client.force_login(self.administrativo)
