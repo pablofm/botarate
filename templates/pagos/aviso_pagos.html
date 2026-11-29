@@ -16,7 +16,7 @@
             <tr>
                 <td class="text-danger fw-semibold">{{ pendiente.matrícula.alumno }}</td>
                 <td>{{ pendiente.matrícula.curso.nombre }}</td>
-                <td class="text-end text-nowrap">{% if pendiente.cubierto_hasta %}{{ pendiente.cubierto_hasta|date:'d/m/Y' }}{% else %}Nunca ha pagado{% endif %}</td>
+                <td class="text-end text-nowrap">{% if pendiente.último_pago %}{% include "pagos/pago_cubre.html" with pago=pendiente.último_pago %}{% else %}Nunca ha pagado{% endif %}</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -27,17 +27,20 @@
     <table class="table table-sm">
         <thead>
             <tr>
-                <th scope="col">Alumna</th>
-                <th scope="col">Curso</th>
-                <th scope="col" class="text-end text-nowrap">Desde el</th>
+                <th scope="col" class="text-nowrap">Hay que pagar</th>
+                <th scope="col">Alumnas</th>
             </tr>
         </thead>
         <tbody>
-            {% for pendiente in por_pagar %}
+            {% regroup por_pagar by vence as vencimientos %}
+            {% for vencimiento in vencimientos %}
             <tr>
-                <td>{{ pendiente.matrícula.alumno }}</td>
-                <td>{{ pendiente.matrícula.curso.nombre }}</td>
-                <td class="text-end text-nowrap">{{ pendiente.vence|date:'d/m/Y' }}</td>
+                <th scope="row" class="text-nowrap fw-semibold">{% if vencimiento.grouper.day == 1 %}{{ vencimiento.grouper|date:'F'|capfirst }}{% else %}Desde el {{ vencimiento.grouper|date:'d/m' }}{% endif %}</th>
+                <td>
+                    {% for pendiente in vencimiento.list %}
+                    <div>{{ pendiente.matrícula.alumno }} <span class="text-body-secondary">· {{ pendiente.matrícula.curso.nombre }}</span></div>
+                    {% endfor %}
+                </td>
             </tr>
             {% endfor %}
         </tbody>

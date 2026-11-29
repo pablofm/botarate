@@ -29,7 +29,7 @@ def matrículas_por_pagar(hoy):
         if pago.modalidad == Modalidad.PUNTUAL:
             pagados_enteros.add((pago.alumno_id, pago.curso_id))
         else:
-            periodos[pago.alumno_id, pago.curso_id].append((pago.desde, pago.hasta))
+            periodos[pago.alumno_id, pago.curso_id].append((pago.desde, pago.hasta, pago))
 
     sin_pagar, por_pagar = [], []
     matrículas = Matrícula.objects.filter(exento_pago=False, curso__finalizado=False).select_related(
@@ -37,18 +37,22 @@ def matrículas_por_pagar(hoy):
     for matrícula in matrículas:
         if matrícula.curso.es_puntual:
             if (matrícula.alumno_id, matrícula.curso_id) not in pagados_enteros:
-                sin_pagar.append({'matrícula': matrícula, 'cubierto_hasta': None})
+                sin_pagar.append({'matrícula': matrícula, 'cubierto_hasta': None, 'último_pago': None})
             continue
         cubiertos = periodos[matrícula.alumno_id, matrícula.curso_id]
         # Se encadenan los pagos que vienen seguidos para saber el primer día sin cubrir.
         día = hoy
-        while hasta := max((h for d, h in cubiertos if d <= día <= h), default=None):
+        while hasta := max((h for d, h, _ in cubiertos if d <= día <= h), default=None):
             día = hasta + datetime.timedelta(days=1)
         if día == hoy:
-            anteriores = [h for d, h in cubiertos if h < hoy]
-            sin_pagar.append({'matrícula': matrícula, 'cubierto_hasta': max(anteriores, default=None)})
+            # El último pago que tuvo, para decir qué cubría (un mes, un trimestre...) y no solo hasta qué día.
+            último = max(((h, pago.pk, pago) for d, h, pago in cubiertos if h < hoy), default=None)
+            sin_pagar.append({'matrícula': matrícula, 'cubierto_hasta': último and último[0],
+                              'último_pago': último and último[2]})
         elif (día - hoy).days <= DÍAS_DE_AVISO:
             por_pagar.append({'matrícula': matrícula, 'vence': día})
+    # Por vencimiento, para agruparlas en el aviso; dentro de cada día siguen por nombre.
+    por_pagar.sort(key=lambda pendiente: pendiente['vence'])
     return sin_pagar, por_pagar
 
 

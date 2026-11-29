@@ -1,5 +1,6 @@
 import datetime
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -401,6 +402,36 @@ class AvisoDePagosTests(TestCase):
         self.pagar(Modalidad.MENSUAL, datetime.date(2026, 9, 1))
 
         self.assertEqual(self.avisos(), ([('Bufón', datetime.date(2026, 9, 30))], []))
+
+    def test_el_aviso_dice_qué_cubría_el_último_pago_y_no_una_fecha(self):
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 8, 1))
+        último = self.pagar(Modalidad.MENSUAL, datetime.date(2026, 9, 1))
+
+        sin_pagar, _ = matrículas_por_pagar(self.HOY)
+        self.assertEqual(sin_pagar[0]['último_pago'], último)
+
+        self.client.force_login(self.administrativo)
+        with mock.patch('apps.pagos.context_processors.timezone.localdate', return_value=self.HOY):
+            html = self.client.get(reverse('dashboard')).content.decode()
+        aviso = html.split('No tienen ningún pago que cubra hoy', 1)[1].split('</table>', 1)[0]
+        self.assertIn('Septiembre', aviso)
+        self.assertNotIn('30/09/2026', aviso)
+
+    def test_las_que_deben_pagar_el_mismo_mes_van_juntas_y_con_el_mes(self):
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1))
+        self.alumna.cursos.add(self.otro_curso)
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1), curso=self.otro_curso)
+
+        self.client.force_login(self.administrativo)
+        with mock.patch('apps.pagos.context_processors.timezone.localdate', return_value=self.HOY):
+            html = self.client.get(reverse('dashboard')).content.decode()
+
+        aviso = html.split('Deben pagar próximamente', 1)[1].split('</table>', 1)[0]
+        self.assertEqual(aviso.count('<th scope="row"'), 1)
+        self.assertIn('Noviembre', aviso)
+        self.assertIn('Bufón', aviso)
+        self.assertIn('Melodrama', aviso)
+        self.assertNotIn('01/11/2026', aviso)
 
     def test_avisa_cinco_días_antes_de_que_se_acabe_lo_pagado(self):
         # Octubre se acaba mañana, así que el 1 de noviembre ya tiene que estar pagado.

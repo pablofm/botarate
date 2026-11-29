@@ -70,7 +70,7 @@
                         {% endif %}
                         {% for pago in matrícula.pagos_hechos %}
                         <span class="badge rounded-pill text-bg-success bg-opacity-10 text-success-emphasis border border-success-subtle fw-normal text-nowrap">
-                            {% if pago.modalidad == 'ANUAL' %}Anual{% elif pago.modalidad == 'TRIMESTRAL' %}{{ pago.desde|date:'F'|capfirst }}–{{ pago.hasta|date:'F' }}{% elif pago.modalidad == 'MENSUAL' %}{{ pago.desde|date:'F'|capfirst }}{% elif pago.modalidad == 'CLASE' %}Clase del {{ pago.desde|date:'d/m' }}{% else %}Pago único{% endif %}
+                            {% include "pagos/pago_cubre.html" %}
                             · <strong>{{ pago.importe }} €</strong>
                         </span>
                         {% empty %}

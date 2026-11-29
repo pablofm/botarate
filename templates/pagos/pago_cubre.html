@@ -1,0 +1,1 @@
+{% if pago.modalidad == 'ANUAL' %}Anual{% elif pago.modalidad == 'TRIMESTRAL' %}{{ pago.desde|date:'F'|capfirst }}–{{ pago.hasta|date:'F' }}{% elif pago.modalidad == 'MENSUAL' %}{{ pago.desde|date:'F'|capfirst }}{% elif pago.modalidad == 'CLASE' %}Clase del {{ pago.desde|date:'d/m' }}{% else %}Pago único{% endif %}
