@@ -51,7 +51,7 @@
             <span class="text-body-secondary">· {{ matrícula.curso.horario_display }}</span>
             {% if user.junta_directiva and matrícula.exento_pago %}<span class="badge rounded-pill text-bg-light border fw-normal ms-1">exenta de pago</span>{% endif %}
         </span>
-        {% if user.junta_directiva %}
+        {% if user.junta_directiva and not matrícula.curso.finalizado %}
         <a class="btn btn-sm btn-outline-primary text-nowrap" href="{% url 'matricula_editar' matrícula.pk %}">Editar matrícula</a>
         {% endif %}
     </li>

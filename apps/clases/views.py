@@ -292,6 +292,20 @@ class MatrículaUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateV
     def get_queryset(self):
         return super().get_queryset().select_related('alumno__socio', 'curso')
 
+    def get(self, request, *args, **kwargs):
+        return self.si_el_curso_sigue(request) or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self.si_el_curso_sigue(request) or super().post(request, *args, **kwargs)
+
+    def si_el_curso_sigue(self, request):
+        """Con el curso terminado, la matrícula ya no se toca: vuelve a la ficha del curso."""
+        curso = self.get_object().curso
+        if curso.finalizado:
+            messages.error(request, f'{curso.nombre} ha terminado: ya no se pueden modificar sus matrículas.')
+            return redirect('curso_detalle', pk=curso.pk)
+        return None
+
     def get_success_message(self, cleaned_data):
         return self.success_message % {'alumna': self.object.alumno, 'curso': self.object.curso.nombre}
 
@@ -305,6 +319,9 @@ class DesmatricularAlumnaView(SoloJuntaDirectivaMixin, View):
     def post(self, request, pk, alumno_pk):
         curso = get_object_or_404(Curso, pk=pk)
         alumno = get_object_or_404(curso.alumnos, pk=alumno_pk)
+        if curso.finalizado:
+            messages.error(request, f'{curso.nombre} ha terminado: ya no se pueden modificar sus matrículas.')
+            return redirect('curso_detalle', pk=curso.pk)
         # El alumno se queda, aunque sin cursos: sus asistencias a clase son historia.
         alumno.cursos.remove(curso)
         messages.success(request, f'{alumno} ya no está matriculada en {curso.nombre}.')

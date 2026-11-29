@@ -910,6 +910,55 @@ class CursoFinalizadoTests(TestCase):
         curso = next(c for c in self.client.get(reverse('dashboard')).context['object_list'] if c.pk == self.curso.pk)
         return curso.estado_display, curso.puede_iniciar_clase
 
+    def test_en_un_curso_terminado_no_se_matricula_a_nadie(self):
+        self.finalizar()
+        self.client.force_login(self.administrativo)
+        otra = Socio.objects.create(
+            nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com')
+
+        respuesta = self.client.post(reverse('alumno_matricular'), {'socio': otra.pk, 'curso': self.curso.pk})
+
+        self.assertFormError(respuesta.context['form'], 'curso',
+                             'Ese curso no existe o ha terminado, y en uno terminado ya no se pueden modificar '
+                             'las matrículas.')
+        self.assertFalse(Matrícula.objects.filter(alumno__socio=otra).exists())
+        self.assertNotIn(self.curso, respuesta.context['form'].fields['curso'].queryset)
+
+    def test_en_un_curso_terminado_no_se_desmatricula_a_nadie(self):
+        self.finalizar()
+        self.client.force_login(self.administrativo)
+
+        respuesta = self.client.post(reverse('alumno_desmatricular', args=[self.curso.pk, self.alumna.pk]))
+
+        self.assertRedirects(respuesta, reverse('curso_detalle', args=[self.curso.pk]))
+        self.assertTrue(Matrícula.objects.filter(alumno=self.alumna, curso=self.curso).exists())
+
+    def test_en_un_curso_terminado_no_se_edita_la_matrícula(self):
+        self.finalizar()
+        self.client.force_login(self.administrativo)
+        matrícula = Matrícula.objects.get(alumno=self.alumna, curso=self.curso)
+        url = reverse('matricula_editar', args=[matrícula.pk])
+
+        self.assertRedirects(self.client.get(url), reverse('curso_detalle', args=[self.curso.pk]))
+        self.client.post(url, {'exento_pago': 'on'})
+        matrícula.refresh_from_db()
+        self.assertFalse(matrícula.exento_pago)
+
+    def test_la_ficha_de_un_curso_terminado_no_ofrece_tocar_las_matrículas(self):
+        self.client.force_login(self.administrativo)
+        matrícula = Matrícula.objects.get(alumno=self.alumna, curso=self.curso)
+        ficha = reverse('curso_detalle', args=[self.curso.pk])
+        respuesta = self.client.get(ficha)
+        self.assertContains(respuesta, 'Matricular alumna')
+        self.assertContains(respuesta, reverse('matricula_editar', args=[matrícula.pk]))
+
+        self.finalizar()
+
+        respuesta = self.client.get(ficha)
+        self.assertNotContains(respuesta, 'Matricular alumna')
+        self.assertNotContains(respuesta, reverse('matricula_editar', args=[matrícula.pk]))
+        self.assertNotContains(respuesta, 'data-bs-target="#desmatricular-')
+
     def test_un_curso_nuevo_está_en_curso(self):
         self.assertEqual(self.estado_en_el_dashboard(), ('En curso', True))
 

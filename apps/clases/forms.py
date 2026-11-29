@@ -136,7 +136,11 @@ class MatricularAlumnaForm(forms.Form):
         queryset=Socio.objects.all(),
         empty_label='Elige una socia',
         help_text='Si no aparece, hay que darla de alta antes como socia.')
-    curso = forms.ModelChoiceField(label='Curso', queryset=Curso.objects.all(), empty_label=None)
+    # En un curso terminado ya no se tocan las matrículas.
+    curso = forms.ModelChoiceField(
+        label='Curso', queryset=Curso.objects.filter(finalizado=False), empty_label=None,
+        error_messages={'invalid_choice': 'Ese curso no existe o ha terminado, y en uno terminado ya no se '
+                                          'pueden modificar las matrículas.'})
     exento_pago = forms.BooleanField(
         label='Exenta de pago', required=False, help_text=Matrícula._meta.get_field('exento_pago').help_text)
 

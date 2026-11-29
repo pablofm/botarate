@@ -13,9 +13,11 @@
     </h1>
     {% if user.junta_directiva %}
     <div class="d-flex flex-wrap gap-2">
+        {% if not object.finalizado %}
         <a class="btn btn-primary" href="{% url 'alumno_matricular' %}?curso={{ object.pk }}">
             <i class="bi bi-person-plus" aria-hidden="true"></i> Matricular alumna
         </a>
+        {% endif %}
         <a class="btn btn-outline-primary" href="{% url 'curso_editar' object.pk %}">
             <i class="bi bi-pencil" aria-hidden="true"></i> Editar curso
         </a>
@@ -55,7 +57,7 @@
             <tr>
                 {% if user.junta_directiva %}
                 <td>
-                    <a href="{% url 'matricula_editar' matrícula.pk %}">{{ alumno.socio.nombre }}</a>
+                    {% if object.finalizado %}{{ alumno.socio.nombre }}{% else %}<a href="{% url 'matricula_editar' matrícula.pk %}">{{ alumno.socio.nombre }}</a>{% endif %}
                 </td>
                 {% else %}
                 <td>{{ alumno.socio.nombre }}</td>
@@ -86,12 +88,14 @@
                             Registrar pago
                         </a>
                         {% endif %}
+                        {% if not object.finalizado %}
                         <button type="button"
                                 class="btn btn-sm btn-outline-danger text-nowrap"
                                 data-bs-toggle="modal"
                                 data-bs-target="#desmatricular-{{ alumno.pk }}">
                             Eliminar matrícula
                         </button>
+                        {% endif %}
                     </div>
                 </td>
                 {% endif %}
