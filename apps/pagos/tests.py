@@ -417,6 +417,17 @@ class AvisoDePagosTests(TestCase):
         self.assertIn('Septiembre', aviso)
         self.assertNotIn('30/09/2026', aviso)
 
+    def test_el_modal_de_avisos_tiene_las_tres_columnas_aunque_alguna_esté_vacía(self):
+        # Sin pagos hay aviso de hoy; no hay nada próximo.
+        self.client.force_login(self.administrativo)
+        with mock.patch('apps.pagos.context_processors.timezone.localdate', return_value=self.HOY):
+            html = self.client.get(reverse('dashboard')).content.decode()
+
+        self.assertIn('modal-fullscreen', html)
+        for título in ('Pagos a día de hoy', 'Pagos próximos', 'Bebidas</h2>'):
+            self.assertIn(título, html)
+        self.assertIn('Nadie tiene que pagar en los próximos días.', html)
+
     def test_las_que_deben_pagar_el_mismo_mes_van_juntas_y_con_el_mes(self):
         self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1))
         self.alumna.cursos.add(self.otro_curso)
@@ -426,8 +437,8 @@ class AvisoDePagosTests(TestCase):
         with mock.patch('apps.pagos.context_processors.timezone.localdate', return_value=self.HOY):
             html = self.client.get(reverse('dashboard')).content.decode()
 
-        aviso = html.split('Deben pagar próximamente', 1)[1].split('</table>', 1)[0]
-        self.assertEqual(aviso.count('<th scope="row"'), 1)
+        aviso = html.split('Pagos próximos</h2>', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(aviso.count('<h3'), 1)
         self.assertIn('Noviembre', aviso)
         self.assertIn('Bufón', aviso)
         self.assertIn('Melodrama', aviso)

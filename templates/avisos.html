@@ -3,15 +3,26 @@
         data-bs-target="#avisos" title="Avisos" aria-label="Avisos">!!!!</button>
 
 <div class="modal fade" id="avisos" tabindex="-1" aria-labelledby="avisos-titulo" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+    <div class="modal-dialog modal-fullscreen modal-avisos">
         <div class="modal-content">
             <div class="modal-header text-bg-danger">
                 <h1 class="modal-title fs-5" id="avisos-titulo">¡Importante!</h1>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                {% include "pagos/aviso_pagos.html" %}
-                {% include "ventas/aviso_stock.html" %}
+                <div class="row g-4">
+                    <div class="col-lg-4">{% include "pagos/aviso_pagos_hoy.html" %}</div>
+                    <div class="col-lg-4 avisos-columna">{% include "pagos/aviso_pagos_proximos.html" %}</div>
+                    <div class="col-lg-4 avisos-columna">
+                        {% include "ventas/aviso_stock.html" %}
+                        {% if not por_reponer %}
+                        <section class="aviso">
+                            <h2 class="h5">Bebidas</h2>
+                            <p class="text-body-secondary">No hay que comprar nada: todo está por encima del stock mínimo.</p>
+                        </section>
+                        {% endif %}
+                    </div>
+                </div>
             </div>
         </div>
     </div>

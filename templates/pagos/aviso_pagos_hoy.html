@@ -1,0 +1,26 @@
+<section class="aviso">
+    <h2 class="h5">Pagos a día de hoy</h2>
+    {% if sin_pagar %}
+    <p class="text-danger fw-semibold">No tienen ningún pago que cubra hoy:</p>
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th scope="col">Alumna</th>
+                <th scope="col">Curso</th>
+                <th scope="col" class="text-end text-nowrap">Pagado hasta</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pendiente in sin_pagar %}
+            <tr>
+                <td class="text-danger fw-semibold">{{ pendiente.matrícula.alumno }}</td>
+                <td>{{ pendiente.matrícula.curso.nombre }}</td>
+                <td class="text-end text-nowrap">{% if pendiente.último_pago %}{% include "pagos/pago_cubre.html" with pago=pendiente.último_pago %}{% else %}Nunca ha pagado{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-body-secondary">Todas las matrículas tienen cubierto el día de hoy.</p>
+    {% endif %}
+</section>

@@ -38,6 +38,32 @@
 @media (prefers-reduced-motion: reduce) {
     .avisos { animation: none; }
 }
+/* El modal de avisos es casi de pantalla completa, con margen alrededor para que se vea como
+   una ventana: modal-fullscreen lo pega a los bordes y le quita las esquinas. En pantalla ancha,
+   los márgenes de los lados suman un 25 % del ancho (un 12,5 % cada uno); en el móvil, 1rem. */
+.modal-avisos.modal-fullscreen {
+    width: auto;
+    height: calc(100% - 2rem);
+    margin: 1rem;
+}
+@media (min-width: 992px) {
+    .modal-avisos.modal-fullscreen {
+        margin: 1rem 12.5vw;
+    }
+}
+.modal-avisos.modal-fullscreen .modal-content {
+    border: var(--bs-modal-border-width) solid var(--bs-modal-border-color);
+    border-radius: var(--bs-modal-border-radius);
+}
+.modal-avisos.modal-fullscreen .modal-header {
+    border-radius: var(--bs-modal-inner-border-radius) var(--bs-modal-inner-border-radius) 0 0;
+}
+/* En pantalla ancha, el modal de avisos va en tres columnas separadas por una línea. */
+@media (min-width: 992px) {
+    .avisos-columna {
+        border-left: var(--bs-border-width) solid var(--bs-border-color);
+    }
+}
 /* Las secciones del modal de avisos, separadas; la última sin margen debajo. */
 .aviso + .aviso {
     margin-top: 1.5rem;

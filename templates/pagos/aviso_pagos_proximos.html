@@ -1,0 +1,16 @@
+<section class="aviso">
+    <h2 class="h5">Pagos próximos</h2>
+    {% if por_pagar %}
+    {% regroup por_pagar by vence as vencimientos %}
+    {% for vencimiento in vencimientos %}
+    <h3 class="h6 fw-semibold mt-3 mb-1">{% if vencimiento.grouper.day == 1 %}{{ vencimiento.grouper|date:'F'|capfirst }}{% else %}Desde el {{ vencimiento.grouper|date:'d/m' }}{% endif %}</h3>
+    <ul class="list-unstyled mb-0">
+        {% for pendiente in vencimiento.list %}
+        <li>{{ pendiente.matrícula.alumno }} <span class="text-body-secondary">· {{ pendiente.matrícula.curso.nombre }}</span></li>
+        {% endfor %}
+    </ul>
+    {% endfor %}
+    {% else %}
+    <p class="text-body-secondary">Nadie tiene que pagar en los próximos días.</p>
+    {% endif %}
+</section>
