@@ -37,7 +37,8 @@ class CursoForm(forms.ModelForm):
         model = Curso
         fields = ['nombre', 'tipo', 'finalizado', 'profesor_principal', 'nombre_profesor_externo',
                   'profesores_sustitutos',
-                  'mes_inicio', 'mes_fin', 'días_semana', 'hora_inicio', 'hora_fin']
+                  'mes_inicio', 'mes_fin', 'días_semana', 'hora_inicio', 'hora_fin',
+                  'porcentaje_botarate', 'porcentaje_profesor']
         widgets = {
             'tipo': forms.RadioSelect,
             'profesores_sustitutos': forms.CheckboxSelectMultiple,
@@ -59,6 +60,10 @@ class CursoForm(forms.ModelForm):
             Q(es_profesor=True) | Q(pk__in=sustitutos_actuales))
         self.fields['profesor_principal'].empty_label = 'Elige un profesor'
         self.fields['nombre_profesor_externo'].label = 'Nombre'
+        # En el modelo pueden ir vacíos por los cursos de antes; aquí se piden siempre.
+        for campo in ('porcentaje_botarate', 'porcentaje_profesor'):
+            self.fields[campo].required = True
+            self.fields[campo].widget.attrs.update({'min': 0, 'max': 100})
 
     @property
     def profesor_externo_pk(self):
@@ -87,6 +92,11 @@ class CursoForm(forms.ModelForm):
         if principal and sustitutos and principal in sustitutos:
             raise forms.ValidationError(
                 f'{principal} ya es el profesor principal: los sustitutos han de ser otros.')
+        botarate = cleaned_data.get('porcentaje_botarate')
+        profesor = cleaned_data.get('porcentaje_profesor')
+        if botarate is not None and profesor is not None and botarate + profesor != 100:
+            self.add_error('porcentaje_profesor', f'Con el {botarate} % para Botarate, al profesor le toca '
+                                                  f'el {100 - botarate} %: entre los dos tienen que sumar 100.')
         return cleaned_data
 
 

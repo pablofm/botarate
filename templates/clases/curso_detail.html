@@ -80,7 +80,7 @@
                 </td>
                 <td class="text-end">
                     <div class="d-flex justify-content-end gap-2">
-                        {% if not matrícula.exento_pago %}
+                        {% if not matrícula.exento_pago and not matrícula.pagado_entero %}
                         <a class="btn btn-sm btn-outline-primary text-nowrap"
                            href="{% url 'pago_nuevo' %}?alumno={{ alumno.pk }}&amp;curso={{ object.pk }}">
                             Registrar pago
@@ -165,6 +165,34 @@
         {% endif %}
     </table>
 </div>
+<h3 class="h6 mt-2">Reparto</h3>
+{% if ingresos.reparto %}
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col" class="w-100"><span class="visually-hidden">Para</span></th>
+                <th scope="col" class="text-end">Cobrado</th>
+                <th scope="col" class="text-end text-nowrap">A final de curso</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for parte in ingresos.reparto %}
+            <tr>
+                <th scope="row" class="fw-normal">{{ parte.nombre }} <span class="text-body-secondary small">({{ parte.porcentaje }} %)</span></th>
+                <td class="text-end text-nowrap">{{ parte.cobrado }} €</td>
+                <td class="text-end text-nowrap">{{ parte.total }} €</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="small text-body-secondary">
+    Este curso todavía no tiene definido cómo se reparten los ingresos.
+    <a href="{% url 'curso_editar' object.pk %}">Indícalo al editarlo</a>.
+</p>
+{% endif %}
 <p class="small text-body-secondary">
     Lo que queda es una estimación: supone que cada alumna sigue pagando como en su último pago hasta el final del curso.
     {% if ingresos.quedan.sin_pagos %}

@@ -1,4 +1,5 @@
 from collections import defaultdict
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.mixins import UserPassesTestMixin
@@ -75,6 +76,8 @@ class CursoDetailView(DetailView):
                 pagos_por_alumna[pago.alumno_id].append(pago)
             for matrícula in self.object.matrículas.all():
                 matrícula.pagos_hechos = pagos_por_alumna[matrícula.alumno_id]
+                # El pago único cubre el curso puntual entero: después no queda nada que pagar.
+                matrícula.pagado_entero = any(pago.modalidad == Modalidad.PUNTUAL for pago in matrícula.pagos_hechos)
         return context
 
     def resumen_de_ingresos(self):
@@ -84,13 +87,33 @@ class CursoDetailView(DetailView):
             pagos=Count('pk'), importe=Sum('importe'))}
         quedan = previsión_de_ingresos(self.object, timezone.localdate())
         cobrado = pagos.aggregate(pagos=Count('pk'), importe=Sum('importe'))
+        total = (cobrado['importe'] or 0) + quedan['importe']
         return {
             'por_modalidad': [{'nombre': modalidad.label, **filas[modalidad.value]}
                               for modalidad in Modalidad if modalidad.value in filas],
             **cobrado,
             'quedan': quedan,
-            'total': (cobrado['importe'] or 0) + quedan['importe'],
+            'total': total,
+            'reparto': self.reparto(cobrado['importe'] or Decimal('0'), total),
         }
+
+    def reparto(self, cobrado, total):
+        """Lo que le toca a Botarate y al profesor de lo cobrado y del total a final de curso,
+        según los porcentajes del curso; None si el curso aún no los tiene."""
+        curso = self.object
+        if curso.porcentaje_botarate is None:
+            return None
+
+        def para_botarate(importe):
+            return (importe * curso.porcentaje_botarate / 100).quantize(Decimal('0.01'))
+
+        # Al profesor, lo que queda: así las dos partes suman siempre el importe, sin perder céntimos.
+        return [
+            {'nombre': 'Botarate', 'porcentaje': curso.porcentaje_botarate,
+             'cobrado': para_botarate(cobrado), 'total': para_botarate(total)},
+            {'nombre': curso.profesor_display, 'porcentaje': curso.porcentaje_profesor,
+             'cobrado': cobrado - para_botarate(cobrado), 'total': total - para_botarate(total)},
+        ]
 
 
 class CursoFormMixin(SoloJuntaDirectivaMixin):

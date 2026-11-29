@@ -3,6 +3,7 @@ import datetime
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils.formats import date_format
 
@@ -97,6 +98,15 @@ class Curso(models.Model):
         related_name='cursos_sustituidos',
         verbose_name='profesores sustitutos',
         help_text='Además del principal, quienes pueden dar este curso')
+
+    # Cómo se reparten los ingresos del curso. Vacíos en los cursos de antes de que existieran;
+    # el formulario los pide siempre, así que se rellenan al editarlos.
+    porcentaje_botarate = models.PositiveSmallIntegerField(
+        'porcentaje Botarate', null=True, blank=True, validators=[MaxValueValidator(100)],
+        help_text='La parte de los ingresos del curso que se queda Botarate.')
+    porcentaje_profesor = models.PositiveSmallIntegerField(
+        'porcentaje profesor', null=True, blank=True, validators=[MaxValueValidator(100)],
+        help_text='La parte de los ingresos del curso que va para el profesor.')
 
     objects = CursoQuerySet.as_manager()
 
@@ -211,6 +221,12 @@ class Curso(models.Model):
             models.CheckConstraint(
                 condition=models.Q(hora_fin__gt=models.F('hora_inicio')),
                 name='curso_hora_fin_posterior_a_inicio'),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(porcentaje_botarate__isnull=True, porcentaje_profesor__isnull=True)
+                    | models.Q(porcentaje_botarate=100 - models.F('porcentaje_profesor'))),
+                name='curso_porcentajes_suman_100',
+                violation_error_message='El porcentaje de Botarate y el del profesor tienen que sumar 100.'),
             models.CheckConstraint(
                 condition=(
                     # Explícito que no son nulos: con un nulo, el CHECK no falla, sale «desconocido».

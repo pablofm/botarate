@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -13,6 +14,9 @@ from apps.socios.models import Socio
 
 from .forms import CursoForm
 from .models import Alumno, Clase, Curso, DíaSemana, Matrícula, Sesión, TipoCurso
+
+# Lo que se pide siempre en el formulario del curso: cómo se reparten los ingresos.
+REPARTO = {'porcentaje_botarate': 30, 'porcentaje_profesor': 70}
 
 
 class MatricularAlumnaTests(TestCase):
@@ -441,7 +445,7 @@ class TiposDeCursoTests(TestCase):
 
     def test_el_formulario_del_curso_pide_los_meses_por_mes_y_año(self):
         formulario = CursoForm(data={
-            'nombre': 'Clown', 'tipo': TipoCurso.ANUAL, 'profesor_principal': self.profesor.pk,
+            'nombre': 'Clown', 'tipo': TipoCurso.ANUAL, 'profesor_principal': self.profesor.pk, **REPARTO,
             'mes_inicio': '2026-09', 'mes_fin': '2027-06', 'días_semana': [DíaSemana.LUNES],
             'hora_inicio': '18:00', 'hora_fin': '19:30'})
 
@@ -577,6 +581,37 @@ class EliminarCursoTests(TestCase):
     def test_a_quien_paga_se_le_puede_registrar_un_pago_desde_la_ficha(self):
         self.assertContains(self.client.get(self.ficha), f'{reverse("pago_nuevo")}?alumno={self.alumna.pk}')
 
+    def test_con_el_pago_único_hecho_ya_no_se_registra_otro(self):
+        self.pagar()
+
+        self.assertNotContains(self.client.get(self.ficha), f'{reverse("pago_nuevo")}?alumno={self.alumna.pk}')
+
+    def test_el_reparto_de_los_ingresos_sigue_los_porcentajes_del_curso(self):
+        self.pagar()
+        Curso.objects.filter(pk=self.curso.pk).update(porcentaje_botarate=30, porcentaje_profesor=70)
+
+        reparto = self.client.get(self.ficha).context['ingresos']['reparto']
+
+        self.assertEqual([(parte['porcentaje'], parte['cobrado'], parte['total']) for parte in reparto],
+                         [(30, Decimal('18.00'), Decimal('18.00')), (70, Decimal('42.00'), Decimal('42.00'))])
+        self.assertEqual(reparto[1]['nombre'], self.curso.profesor_display)
+
+    def test_el_reparto_no_pierde_céntimos(self):
+        Pago.objects.create(
+            alumno=self.alumna, curso=self.curso, modalidad=Modalidad.PUNTUAL, desde=datetime.date(2026, 11, 14),
+            importe=Decimal('10.01'), forma_pago=FormaPago.EFECTIVO, registrado_por=self.administrativo)
+        Curso.objects.filter(pk=self.curso.pk).update(porcentaje_botarate=50, porcentaje_profesor=50)
+
+        reparto = self.client.get(self.ficha).context['ingresos']['reparto']
+
+        self.assertEqual(reparto[0]['cobrado'] + reparto[1]['cobrado'], Decimal('10.01'))
+
+    def test_sin_porcentajes_avisa_de_que_falta_el_reparto(self):
+        respuesta = self.client.get(self.ficha)
+
+        self.assertIsNone(respuesta.context['ingresos']['reparto'])
+        self.assertContains(respuesta, 'todavía no tiene definido cómo se reparten los ingresos')
+
     def test_en_la_columna_de_pagos_sale_si_la_alumna_está_exenta(self):
         Matrícula.objects.filter(alumno=self.alumna, curso=self.curso).update(exento_pago=True)
 
@@ -632,7 +667,7 @@ class CrearYEditarCursoTests(TestCase):
 
     def anual(self, **cambios):
         return {
-            'nombre': 'Clown iniciación', 'tipo': TipoCurso.ANUAL, 'profesor_principal': self.profesor.pk,
+            'nombre': 'Clown iniciación', 'tipo': TipoCurso.ANUAL, 'profesor_principal': self.profesor.pk, **REPARTO,
             'profesores_sustitutos': [self.sustituta.pk], 'mes_inicio': '2026-09', 'mes_fin': '2027-06',
             'días_semana': [DíaSemana.MARTES], 'hora_inicio': '18:00', 'hora_fin': '19:30',
             **self.sesiones(), **cambios,
@@ -641,6 +676,7 @@ class CrearYEditarCursoTests(TestCase):
     def puntual(self, *filas, iniciales=0, **cambios):
         return {
             'nombre': 'Taller de máscaras', 'tipo': TipoCurso.PUNTUAL, 'profesor_principal': self.profesor.pk,
+            **REPARTO,
             **self.sesiones(*filas, iniciales=iniciales), **cambios,
         }
 
@@ -816,6 +852,30 @@ class CrearYEditarCursoTests(TestCase):
         self.assertContains(respuesta, 'value="2026-09"')
         self.assertContains(respuesta, 'value="19:45"')
 
+    def test_los_porcentajes_del_reparto_tienen_que_sumar_100(self):
+        antes = Curso.objects.count()
+
+        respuesta = self.client.post(reverse('curso_nuevo'), self.anual(porcentaje_botarate=30, porcentaje_profesor=60))
+
+        self.assertFormError(respuesta.context['form'], 'porcentaje_profesor',
+                             'Con el 30 % para Botarate, al profesor le toca el 70 %: '
+                             'entre los dos tienen que sumar 100.')
+        self.assertEqual(Curso.objects.count(), antes)
+
+    def test_los_porcentajes_del_reparto_son_obligatorios(self):
+        datos = self.anual()
+        del datos['porcentaje_botarate'], datos['porcentaje_profesor']
+
+        respuesta = self.client.post(reverse('curso_nuevo'), datos)
+
+        self.assertFormError(respuesta.context['form'], 'porcentaje_botarate', 'Este campo es obligatorio.')
+
+    def test_la_base_de_datos_no_admite_porcentajes_que_no_sumen_100(self):
+        curso = Curso.objects.create(nombre='Taller', tipo=TipoCurso.PUNTUAL, profesor_principal=self.profesor)
+
+        with self.assertRaises(IntegrityError):
+            Curso.objects.filter(pk=curso.pk).update(porcentaje_botarate=30, porcentaje_profesor=30)
+
     def test_el_profesorado_no_puede_crear_ni_editar_cursos(self):
         curso = Curso.objects.create(nombre='Taller', tipo=TipoCurso.PUNTUAL, profesor_principal=self.profesor)
         self.client.force_login(self.profesor)
@@ -877,6 +937,7 @@ class CursoFinalizadoTests(TestCase):
 
         respuesta = self.client.post(editar, {
             'nombre': 'Bufón', 'tipo': TipoCurso.ANUAL, 'finalizado': 'on', 'profesor_principal': self.profesor.pk,
+            **REPARTO,
             'mes_inicio': '2026-09', 'mes_fin': '2027-06', 'días_semana': [DíaSemana.MIÉRCOLES],
             'hora_inicio': '19:45', 'hora_fin': '21:15',
             'sesiones-TOTAL_FORMS': '0', 'sesiones-INITIAL_FORMS': '0'})
@@ -961,7 +1022,7 @@ class ProfesorExternoTests(TestCase):
 
     def datos(self, profesor, **cambios):
         return {
-            'nombre': 'Percusión', 'tipo': TipoCurso.PUNTUAL, 'profesor_principal': profesor.pk,
+            'nombre': 'Percusión', 'tipo': TipoCurso.PUNTUAL, 'profesor_principal': profesor.pk, **REPARTO,
             'sesiones-TOTAL_FORMS': '1', 'sesiones-INITIAL_FORMS': '0',
             'sesiones-0-fecha': '2026-12-12', 'sesiones-0-hora_inicio': '10:00', 'sesiones-0-hora_fin': '14:00',
             **cambios,

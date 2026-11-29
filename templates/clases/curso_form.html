@@ -29,6 +29,15 @@
                 </div>
                 <div class="col-md-6 col-lg-3" id="campo-profesores_sustitutos">{% bootstrap_field form.profesores_sustitutos %}</div>
             </div>
+            <fieldset class="border rounded p-3 mb-3">
+                <legend class="h6 float-none w-auto px-2 mb-0">Reparto de los ingresos</legend>
+                <p class="form-text mt-0">Entre los dos tienen que sumar 100 %: al escribir uno, el otro se completa solo.</p>
+                <div class="row">
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.porcentaje_botarate addon_after='%' %}</div>
+                    <div class="col-md-6 col-lg-3">{% bootstrap_field form.porcentaje_profesor addon_after='%' %}</div>
+                </div>
+            </fieldset>
+
             {% if object %}
             <div class="row">
                 <div class="col-12" id="campo-finalizado">{% bootstrap_field form.finalizado %}</div>
@@ -102,6 +111,20 @@
 
         tipo.addEventListener('change', actualizar);
         actualizar();
+    })();
+
+    // Los porcentajes suman 100: al cambiar uno, el otro se ajusta.
+    (function () {
+        const botarate = document.getElementById('id_porcentaje_botarate');
+        const profesor = document.getElementById('id_porcentaje_profesor');
+
+        function completar(cambiado, otro) {
+            const valor = parseInt(cambiado.value, 10);
+            if (valor >= 0 && valor <= 100) otro.value = 100 - valor;
+        }
+
+        botarate.addEventListener('input', () => completar(botarate, profesor));
+        profesor.addEventListener('input', () => completar(profesor, botarate));
     })();
 
     // El nombre de quien da el curso solo se pide si el profesor principal es «Profesor externo».
