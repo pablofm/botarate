@@ -5,11 +5,13 @@ urlpatterns = [
     # La portada de ventas es la del ambigú, y la de cada apartado, sus ventas.
     path('ventas/', views.PortadaVentasView.as_view(), name='ventas'),
     path('ventas/ambigu/', views.VentaBebidaListView.as_view(), name='ventas_bebidas'),
+    path('ventas/ambigu/calendario/', views.VentaBebidaCalendarioView.as_view(), name='ventas_bebidas_calendario'),
     path('ventas/ambigu/nueva/', views.VentaBebidaCreateView.as_view(), name='venta_bebida_nueva'),
     path('ventas/ambigu/<int:pk>/editar/', views.VentaBebidaUpdateView.as_view(), name='venta_bebida_editar'),
     path('ventas/ambigu/<int:pk>/eliminar/', views.VentaBebidaDeleteView.as_view(),
          name='venta_bebida_eliminar'),
     path('ventas/ambigu/bebidas/', views.BebidaListView.as_view(), name='bebidas'),
+    path('ventas/ambigu/bebidas/<int:pk>/', views.BebidaDetailView.as_view(), name='bebida_detalle'),
     path('ventas/ambigu/bebidas/nueva/', views.BebidaCreateView.as_view(), name='bebida_nueva'),
     path('ventas/ambigu/bebidas/<int:pk>/editar/', views.BebidaUpdateView.as_view(), name='bebida_editar'),
     path('ventas/ambigu/bebidas/<int:pk>/eliminar/', views.BebidaDeleteView.as_view(), name='bebida_eliminar'),

@@ -82,6 +82,19 @@ class MatricularAlumnaTests(TestCase):
         self.assertContains(respuesta, 'ya está matriculada en Acrobacia')
         self.assertEqual(Alumno.objects.get().cursos.count(), 1)
 
+    def test_el_formulario_sabe_qué_socias_ya_están_en_cada_curso_para_quitarlas_de_la_lista(self):
+        otra = Socio.objects.create(
+            nombre='Eva Gil', documento='X1234567L', teléfono='600 999 888', email='eva@example.com')
+        self.client.post(reverse('alumno_matricular'), {'socio': self.socia.pk, 'curso': self.curso.pk})
+
+        respuesta = self.client.get(reverse('alumno_matricular'), {'curso': self.curso.pk})
+
+        self.assertEqual(respuesta.context['form'].socias_por_curso(), {self.curso.pk: [self.socia.pk]})
+        self.assertContains(respuesta, 'id="socias-por-curso"')
+        self.assertContains(respuesta, 'select2.min.js')
+        # Sin JavaScript siguen saliendo todas; si se elige a una que ya está, lo dice al guardar.
+        self.assertContains(respuesta, f'<option value="{otra.pk}">')
+
     def test_el_profesorado_no_matricula_ni_desmatricula_ni_en_sus_cursos(self):
         alumna = Alumno.objects.create(socio=self.socia)
         alumna.cursos.add(self.curso)
@@ -529,6 +542,64 @@ class EliminarCursoTests(TestCase):
         respuesta = self.client.post(self.eliminar)
         self.assertRedirects(respuesta, self.ficha)
         self.assertTrue(Curso.objects.filter(pk=self.curso.pk).exists())
+
+    def test_el_listado_de_alumnas_enseña_los_pagos_de_cada_una(self):
+        self.assertContains(self.client.get(self.ficha), 'Sin pagos')
+
+        self.pagar()
+
+        respuesta = self.client.get(self.ficha)
+        self.assertContains(respuesta, 'Pago único')
+        self.assertContains(respuesta, '<strong>60,00 €</strong>')
+        self.assertNotContains(respuesta, 'Sin pagos')
+
+    def test_el_listado_de_alumnas_dice_qué_cubre_cada_pago_de_un_curso_anual(self):
+        curso = Curso.objects.create(
+            nombre='Bufón', mes_inicio=datetime.date(2026, 9, 1), mes_fin=datetime.date(2027, 6, 1),
+            días_semana=[DíaSemana.MIÉRCOLES], hora_inicio=datetime.time(19, 45),
+            hora_fin=datetime.time(21, 15), profesor_principal=self.profesor)
+        self.alumna.cursos.add(curso)
+        for modalidad, desde, importe in [(Modalidad.ANUAL, datetime.date(2026, 9, 1), 300),
+                                          (Modalidad.TRIMESTRAL, datetime.date(2026, 10, 1), 90),
+                                          (Modalidad.MENSUAL, datetime.date(2026, 11, 1), 35),
+                                          (Modalidad.CLASE, datetime.date(2026, 11, 18), 12)]:
+            Pago.objects.create(alumno=self.alumna, curso=curso, modalidad=modalidad, desde=desde,
+                                importe=importe, forma_pago=FormaPago.EFECTIVO, registrado_por=self.administrativo)
+
+        respuesta = self.client.get(reverse('curso_detalle', args=[curso.pk]))
+
+        self.assertContains(respuesta, 'Anual')
+        self.assertContains(respuesta, '<strong>300,00 €</strong>')
+        self.assertContains(respuesta, 'Octubre–diciembre')
+        self.assertContains(respuesta, 'Noviembre')
+        self.assertContains(respuesta, 'Clase del 18/11')
+
+    def test_a_quien_paga_se_le_puede_registrar_un_pago_desde_la_ficha(self):
+        self.assertContains(self.client.get(self.ficha), f'{reverse("pago_nuevo")}?alumno={self.alumna.pk}')
+
+    def test_en_la_columna_de_pagos_sale_si_la_alumna_está_exenta(self):
+        Matrícula.objects.filter(alumno=self.alumna, curso=self.curso).update(exento_pago=True)
+
+        respuesta = self.client.get(self.ficha)
+
+        self.assertContains(respuesta, 'Exenta de pago')
+        self.assertNotContains(respuesta, 'Sin pagos')
+        # No paga, así que no tiene sentido registrarle un pago.
+        self.assertNotContains(respuesta, f'{reverse("pago_nuevo")}?alumno={self.alumna.pk}')
+
+    def test_el_menú_de_docencia_lleva_a_los_cursos_y_lo_marca_en_la_ficha(self):
+        respuesta = self.client.get(self.ficha)
+
+        self.assertRegex(respuesta.content.decode(),
+                         rf'aria-current="page"\s+href="{reverse("dashboard")}">Cursos</a>')
+
+    def test_el_profesorado_no_ve_los_pagos_de_las_alumnas(self):
+        self.pagar()
+        self.client.force_login(self.profesor)
+
+        respuesta = self.client.get(self.ficha)
+        self.assertNotContains(respuesta, '60,00 €')
+        self.assertNotContains(respuesta, 'Sin pagos')
 
     def test_el_profesorado_ni_ve_el_botón_ni_puede_eliminar(self):
         self.client.force_login(self.profesor)

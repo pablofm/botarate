@@ -106,6 +106,18 @@ class PagoTests(TestCase):
                 pago = Pago(modalidad=modalidad, desde=datetime.date(2026, 10, 1))
                 self.assertEqual(pago.hasta, hasta)
 
+    def test_el_trimestre_de_septiembre_llega_hasta_diciembre(self):
+        # En septiembre solo hay clase medio mes, así que va con el primer trimestre.
+        pago = Pago(modalidad=Modalidad.TRIMESTRAL, desde=datetime.date(2026, 9, 1))
+        self.assertEqual(pago.hasta, datetime.date(2026, 12, 31))
+
+        siguiente = Pago(modalidad=Modalidad.TRIMESTRAL, desde=datetime.date(2027, 1, 1))
+        self.assertEqual(siguiente.hasta, datetime.date(2027, 3, 31))
+
+    def test_septiembre_suelto_sigue_siendo_un_mes(self):
+        pago = Pago(modalidad=Modalidad.MENSUAL, desde=datetime.date(2026, 9, 1))
+        self.assertEqual(pago.hasta, datetime.date(2026, 9, 30))
+
     def test_admite_las_formas_de_pago_activas(self):
         for forma in (FormaPago.TRANSFERENCIA, FormaPago.EFECTIVO, FormaPago.DATÁFONO):
             with self.subTest(forma=forma):
@@ -219,6 +231,14 @@ class PagoTests(TestCase):
             [(fila['nombre'], fila['pagos'], fila['importe']) for fila in quedan['por_modalidad']],
             [('Una clase', 31, Decimal('465')), ('Mensual', 9, Decimal('405')), ('Trimestral', 2, Decimal('240'))])
         self.assertEqual((quedan['pagos'], quedan['importe'], quedan['sin_pagos']), (42, Decimal('1110'), 1))
+
+    def test_quien_pagó_el_trimestre_de_septiembre_tiene_hasta_diciembre_cubierto(self):
+        # Le quedan enero-marzo y abril-junio; no se le cuenta diciembre como pendiente.
+        self.pagar(self.alumna, Modalidad.TRIMESTRAL, datetime.date(2026, 9, 1), '120')
+
+        quedan = previsión_de_ingresos(self.curso, datetime.date(2026, 12, 1))
+
+        self.assertEqual((quedan['pagos'], quedan['importe']), (2, Decimal('240')))
 
     def test_a_un_curso_finalizado_no_le_queda_nada(self):
         self.pagar(self.alumna, Modalidad.MENSUAL, datetime.date(2026, 9, 1), '45')

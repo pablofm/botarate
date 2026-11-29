@@ -14,9 +14,14 @@
                    href="{% url 'socios' %}">Socias</a>
             </li>
             <li class="nav-item dropdown">
-                <a class="nav-link dropdown-toggle{% if vista == 'clases' or vista == 'pagos' or vista == 'matriculas' or vista == 'alumno_matricular' %} active{% endif %}"
+                <a class="nav-link dropdown-toggle{% if vista == 'dashboard' or vista == 'curso_detalle' or vista == 'curso_nuevo' or vista == 'curso_editar' or vista == 'clases' or vista == 'pagos' or vista == 'matriculas' or vista == 'alumno_matricular' %} active{% endif %}"
                    href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Docencia</a>
                 <ul class="dropdown-menu">
+                    <li>
+                        <a class="dropdown-item{% if vista == 'dashboard' or vista == 'curso_detalle' or vista == 'curso_nuevo' or vista == 'curso_editar' %} active{% endif %}"
+                           {% if vista == 'dashboard' or vista == 'curso_detalle' or vista == 'curso_nuevo' or vista == 'curso_editar' %}aria-current="page"{% endif %}
+                           href="{% url 'dashboard' %}">Cursos</a>
+                    </li>
                     <li>
                         <a class="dropdown-item{% if vista == 'clases' %} active{% endif %}"
                            {% if vista == 'clases' %}aria-current="page"{% endif %}

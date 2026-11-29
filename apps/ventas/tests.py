@@ -148,7 +148,7 @@ class VistasAmbigúTests(TestCase):
 
     def test_el_profesorado_no_entra_en_el_ambigú(self):
         self.client.force_login(self.profesor)
-        for vista in ('bebidas', 'categorias_bebida', 'stock_bebidas', 'ventas_bebidas',
+        for vista in ('bebidas', 'categorias_bebida', 'stock_bebidas', 'ventas_bebidas', 'ventas_bebidas_calendario',
                       'bebida_nueva', 'venta_bebida_nueva'):
             with self.subTest(vista=vista):
                 self.assertEqual(self.client.get(reverse(vista)).status_code, 403)
@@ -170,6 +170,126 @@ class VistasAmbigúTests(TestCase):
         html = self.client.get(reverse('dashboard')).content.decode()
         self.assertNotIn(reverse('ventas_bebidas'), html)
         self.assertNotIn('Zumo de piña', html)
+
+    def vender(self, fecha, cantidad, **datos):
+        return VentaBebida.objects.create(bebida=self.cerveza, fecha=fecha, cantidad=cantidad,
+                                          registrado_por=self.administrativo, **datos)
+
+    def test_ventas_calendarizadas_da_el_total_y_el_de_cada_mes(self):
+        self.vender(datetime.date(2025, 3, 7), 2)
+        self.vender(datetime.date(2025, 3, 7), 1)
+        self.vender(datetime.date(2025, 4, 2), 4)
+
+        respuesta = self.client.get(reverse('ventas_bebidas_calendario'))
+
+        pvp = self.cerveza.precio_venta
+        meses = dict(respuesta.context['meses'])
+        self.assertEqual(meses[datetime.date(2025, 3, 1)], 3 * pvp)
+        self.assertEqual(meses[datetime.date(2025, 4, 1)], 4 * pvp)
+        self.assertEqual(respuesta.context['total'], sum(venta.importe for venta in VentaBebida.objects.all()))
+        self.assertContains(respuesta, '?mes=2025-03')
+        self.assertNotIn('semanas', respuesta.context)
+
+    def test_al_elegir_un_mes_pinta_su_calendario_con_lo_vendido_cada_día(self):
+        self.vender(datetime.date(2025, 3, 7), 2)
+        self.vender(datetime.date(2025, 3, 7), 1)
+        self.vender(datetime.date(2025, 3, 14), 1, precio_junta=Decimal('0.55'))
+        self.vender(datetime.date(2025, 3, 21), 5, forma_pago=FormaPagoVenta.INVITACIÓN)
+        self.vender(datetime.date(2025, 4, 1), 4)
+
+        respuesta = self.client.get(reverse('ventas_bebidas_calendario'), {'mes': '2025-03'})
+
+        pvp = self.cerveza.precio_venta
+        días = {día: importe for semana in respuesta.context['semanas'] for día, importe in semana}
+        self.assertEqual(días[datetime.date(2025, 3, 7)], 3 * pvp)
+        self.assertEqual(días[datetime.date(2025, 3, 14)], Decimal('0.55'))
+        # Las invitaciones no se cobran, y los días sin ventas o de otro mes van vacíos.
+        self.assertEqual(días[datetime.date(2025, 3, 21)], 0)
+        self.assertIsNone(días[datetime.date(2025, 3, 8)])
+        self.assertIsNone(días[datetime.date(2025, 4, 1)])
+        self.assertEqual(respuesta.context['total_mes'], 3 * pvp + Decimal('0.55'))
+        self.assertEqual(respuesta.context['días_con_ventas'], 3)
+        self.assertContains(respuesta, '?mes=2025-02')
+        self.assertContains(respuesta, '?mes=2025-04')
+
+    def test_un_mes_mal_escrito_es_como_no_filtrar(self):
+        respuesta = self.client.get(reverse('ventas_bebidas_calendario'), {'mes': 'marzo'})
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotIn('semanas', respuesta.context)
+
+    def test_las_compras_se_agrupan_por_fecha_con_el_total_del_día(self):
+        StockBebida.objects.all().delete()
+        zumo = Bebida.objects.create(categoría=self.zumos, nombre='Zumo de piña', precio_venta=Decimal('2'),
+                                     stock_mínimo=6)
+        for bebida, fecha, cantidad, precio in [(self.cerveza, datetime.date(2026, 11, 20), 24, '0.45'),
+                                                (zumo, datetime.date(2026, 11, 20), 6, '0.80'),
+                                                (self.cerveza, datetime.date(2026, 11, 27), 12, '0.50')]:
+            StockBebida.objects.create(bebida=bebida, fecha=fecha, cantidad=cantidad,
+                                       precio_compra=Decimal(precio), registrado_por=self.administrativo)
+
+        respuesta = self.client.get(reverse('stock_bebidas'))
+
+        días = [(día['fecha'], len(día['compras']), día['unidades'], día['coste'])
+                for día in respuesta.context['días']]
+        self.assertEqual(días, [(datetime.date(2026, 11, 27), 1, 12, Decimal('6.00')),
+                                (datetime.date(2026, 11, 20), 2, 30, Decimal('15.60'))])
+        tabla = respuesta.content.decode().split('<main', 1)[1].split('<table', 1)[1].split('</table>', 1)[0]
+        self.assertEqual(tabla.count('20/11/2026'), 1)
+        self.assertIn('2 compras', tabla)
+
+    def test_la_ficha_de_una_bebida_compara_lo_invertido_con_lo_ingresado(self):
+        zumo = Bebida.objects.create(categoría=self.zumos, nombre='Zumo de piña', precio_venta=Decimal('2'),
+                                     stock_mínimo=6)
+        for cantidad, precio in [(12, '0.80'), (6, '1.00')]:
+            StockBebida.objects.create(bebida=zumo, fecha=datetime.date(2026, 11, 1), cantidad=cantidad,
+                                       precio_compra=Decimal(precio), registrado_por=self.administrativo)
+        for cantidad, datos in [(5, {}), (2, {'precio_junta': Decimal('0.90')}),
+                                (1, {'forma_pago': FormaPagoVenta.INVITACIÓN})]:
+            VentaBebida.objects.create(bebida=zumo, fecha=datetime.date(2026, 11, 20), cantidad=cantidad,
+                                       registrado_por=self.administrativo, **datos)
+        # De antes de apuntar las compras: se enseña aparte y no entra en el balance.
+        VentaBebida.objects.create(bebida=zumo, fecha=INICIO_STOCK - datetime.timedelta(days=1), cantidad=3,
+                                   registrado_por=self.administrativo)
+
+        respuesta = self.client.get(reverse('bebida_detalle', args=[zumo.pk]))
+
+        contexto = respuesta.context
+        self.assertEqual((contexto['unidades_compradas'], contexto['invertido']), (18, Decimal('15.60')))
+        self.assertEqual([(fila['nombre'], fila['unidades'], fila['importe']) for fila in contexto['ventas']],
+                         [('Vendidas a PVP', 5, Decimal('10')), ('Vendidas a la junta directiva', 2, Decimal('1.80')),
+                          ('Invitaciones/mermas', 1, Decimal('0'))])
+        self.assertEqual(contexto['ingresado'], Decimal('11.80'))
+        self.assertEqual(contexto['balance'], Decimal('-3.80'))
+        self.assertEqual(contexto['object'].stock_actual, 10)
+        self.assertEqual(contexto['valor_stock'], Decimal('20'))
+        self.assertEqual((contexto['anteriores']['unidades'], contexto['anteriores']['importe']), (3, Decimal('6')))
+        self.assertContains(respuesta, '-3,80 €')
+
+    def test_el_listado_de_bebidas_resume_las_cuentas_de_todas(self):
+        zumo = Bebida.objects.create(categoría=self.zumos, nombre='Zumo de piña', precio_venta=Decimal('2'),
+                                     stock_mínimo=6)
+        for bebida in (zumo, self.cerveza):
+            StockBebida.objects.create(bebida=bebida, fecha=datetime.date(2026, 11, 1), cantidad=10,
+                                       precio_compra=Decimal('0.50'), registrado_por=self.administrativo)
+            VentaBebida.objects.create(bebida=bebida, fecha=datetime.date(2026, 11, 20), cantidad=4,
+                                       registrado_por=self.administrativo)
+
+        contexto = self.client.get(reverse('bebidas')).context
+
+        compras = StockBebida.objects.all()
+        ventas = VentaBebida.objects.filter(fecha__gte=INICIO_STOCK)
+        self.assertEqual(contexto['invertido'], sum(compra.coste_total for compra in compras))
+        self.assertEqual(contexto['ingresado'], sum(venta.importe for venta in ventas))
+        self.assertEqual(contexto['balance'], contexto['ingresado'] - contexto['invertido'])
+        self.assertEqual(contexto['unidades_salidas'], sum(venta.cantidad for venta in ventas))
+        self.assertEqual(contexto['stock_actual'], sum(bebida.stock_actual for bebida in contexto['object_list']))
+        # Cada bebida suma en el total lo mismo que en su ficha.
+        ficha = self.client.get(reverse('bebida_detalle', args=[zumo.pk])).context
+        self.assertEqual((ficha['invertido'], ficha['ingresado']), (Decimal('5.00'), Decimal('8.00')))
+
+    def test_el_listado_de_bebidas_enlaza_a_su_ficha(self):
+        self.assertContains(self.client.get(reverse('bebidas')), reverse('bebida_detalle', args=[self.cerveza.pk]))
 
     def test_la_portada_de_ventas_abre_las_del_ambigú(self):
         self.assertRedirects(self.client.get('/ventas/'), reverse('ventas_bebidas'))

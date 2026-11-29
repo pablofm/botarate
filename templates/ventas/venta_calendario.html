@@ -1,0 +1,107 @@
+{% extends 'base.html' %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Inicio</a></li>
+<li class="breadcrumb-item"><a href="{% url 'ventas_bebidas' %}">Ambigú</a></li>
+{% if mes %}
+<li class="breadcrumb-item"><a href="{% url 'ventas_bebidas_calendario' %}">Ventas calendarizadas</a></li>
+<li class="breadcrumb-item active text-capitalize" aria-current="page">{{ mes|date:'F Y' }}</li>
+{% else %}
+<li class="breadcrumb-item active" aria-current="page">Ventas calendarizadas</li>
+{% endif %}
+{% endblock breadcrumb %}
+
+{% block content %}
+{% include "ventas/pestanas.html" with actual='ventas_bebidas_calendario' %}
+
+<div class="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Ventas calendarizadas</h1>
+        <div class="text-body-secondary">Total vendido: <strong class="text-body">{{ total }} €</strong></div>
+    </div>
+    <form method="GET" class="d-flex align-items-end gap-2">
+        <div>
+            <label class="form-label small mb-1" for="id_mes">Mes</label>
+            <input class="form-control" type="month" id="id_mes" name="mes" value="{{ mes|date:'Y-m' }}" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Ver</button>
+        {% if mes %}<a class="btn btn-link" href="{% url 'ventas_bebidas_calendario' %}">Quitar filtro</a>{% endif %}
+    </form>
+</div>
+
+{% if mes %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h2 class="h4 mb-0">
+        <span class="text-capitalize">{{ mes|date:'F Y' }}</span>:
+        {{ total_mes }} €
+        <span class="h6 text-body-secondary fw-normal">en {{ días_con_ventas }} día{{ días_con_ventas|pluralize }} con ventas</span>
+    </h2>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="?mes={{ anterior|date:'Y-m' }}" aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></a>
+        <a class="btn btn-outline-secondary" href="?mes={{ siguiente|date:'Y-m' }}" aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></a>
+    </div>
+</div>
+
+<div class="table-responsive mb-4">
+    <table class="table table-bordered calendario">
+        <thead>
+            <tr>
+                {% for día in días_semana %}<th scope="col" class="text-center">{{ día }}</th>{% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for semana in semanas %}
+            <tr>
+                {% for día, importe in semana %}
+                {% if día.month != mes.month %}
+                <td class="bg-body-tertiary"></td>
+                {% else %}
+                <td class="{% if importe %}table-success{% endif %}">
+                    <div class="text-end small{% if día == hoy %} fw-bold text-primary{% else %} text-body-secondary{% endif %}">
+                        {% if día == hoy %}<span class="visually-hidden">Hoy, </span>{% endif %}{{ día.day }}
+                    </div>
+                    {% if importe is not None %}
+                    <div class="text-center fs-5 fw-semibold text-nowrap mt-2">{{ importe }} €</div>
+                    {% endif %}
+                </td>
+                {% endif %}
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<h2 class="h5 mb-3">Por meses</h2>
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th scope="col">Mes</th>
+                <th scope="col" class="text-end">Vendido</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for primer_día, importe in meses %}
+            <tr>
+                <td><a class="text-capitalize" href="?mes={{ primer_día|date:'Y-m' }}">{{ primer_día|date:'F Y' }}</a></td>
+                <td class="text-end text-nowrap">{{ importe }} €</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="2" class="text-body-secondary">Todavía no hay ventas registradas.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        {% if meses %}
+        <tfoot>
+            <tr>
+                <th scope="row">Total</th>
+                <td class="text-end text-nowrap fw-semibold">{{ total }} €</td>
+            </tr>
+        </tfoot>
+        {% endif %}
+    </table>
+</div>
+{% endif %}
+{% endblock content %}

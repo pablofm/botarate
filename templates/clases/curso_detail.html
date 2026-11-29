@@ -36,7 +36,7 @@
 </p>
 
 <div class="row g-4 mt-0">
-<div class="col-lg-6">
+<div class="col-lg-9">
 <h2 class="h5">Alumnas ({{ object.matrículas.all|length }})</h2>
 <div class="table-responsive">
     <table class="table table-sm table-hover align-middle">
@@ -44,6 +44,7 @@
             <tr>
                 <th scope="col" class="w-100">Nombre</th>
                 {% if user.junta_directiva %}
+                <th scope="col">Pagos</th>
                 <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
                 {% endif %}
             </tr>
@@ -55,15 +56,31 @@
                 {% if user.junta_directiva %}
                 <td>
                     <a href="{% url 'matricula_editar' matrícula.pk %}">{{ alumno.socio.nombre }}</a>
-                    {% if matrícula.exento_pago %}<span class="badge rounded-pill text-bg-light border fw-normal ms-1">exenta de pago</span>{% endif %}
                 </td>
                 {% else %}
                 <td>{{ alumno.socio.nombre }}</td>
                 {% endif %}
                 {% if user.junta_directiva %}
+                <td>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% if matrícula.exento_pago %}
+                        <span class="badge rounded-pill text-bg-light border fw-normal text-nowrap">Exenta de pago</span>
+                        {% endif %}
+                        {% for pago in matrícula.pagos_hechos %}
+                        <span class="badge rounded-pill text-bg-success bg-opacity-10 text-success-emphasis border border-success-subtle fw-normal text-nowrap">
+                            {% if pago.modalidad == 'ANUAL' %}Anual{% elif pago.modalidad == 'TRIMESTRAL' %}{{ pago.desde|date:'F'|capfirst }}–{{ pago.hasta|date:'F' }}{% elif pago.modalidad == 'MENSUAL' %}{{ pago.desde|date:'F'|capfirst }}{% elif pago.modalidad == 'CLASE' %}Clase del {{ pago.desde|date:'d/m' }}{% else %}Pago único{% endif %}
+                            · <strong>{{ pago.importe }} €</strong>
+                        </span>
+                        {% empty %}
+                        {% if not matrícula.exento_pago %}
+                        <span class="small text-body-secondary">Sin pagos</span>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                </td>
                 <td class="text-end">
                     <div class="d-flex justify-content-end gap-2">
-                        {% if user.junta_directiva %}
+                        {% if not matrícula.exento_pago %}
                         <a class="btn btn-sm btn-outline-primary text-nowrap"
                            href="{% url 'pago_nuevo' %}?alumno={{ alumno.pk }}&amp;curso={{ object.pk }}">
                             Registrar pago
@@ -82,7 +99,7 @@
             {% endwith %}
             {% empty %}
             <tr>
-                <td colspan="{% if user.junta_directiva %}2{% else %}1{% endif %}" class="text-body-secondary">Este curso todavía no tiene alumnas.</td>
+                <td colspan="{% if user.junta_directiva %}3{% else %}1{% endif %}" class="text-body-secondary">Este curso todavía no tiene alumnas.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -91,7 +108,7 @@
 </div>
 
 {% if user.junta_directiva %}
-<div class="col-lg-6">
+<div class="col-lg-3">
 <h2 class="h5">Ingresos</h2>
 <div class="table-responsive">
     <table class="table table-sm align-middle">

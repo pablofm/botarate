@@ -1,0 +1,42 @@
+<h2 class="h5">Salidas desde el {{ inicio_stock|date:'d/m/Y' }}</h2>
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col" class="w-100">Concepto</th>
+                <th scope="col" class="text-end">Unidades</th>
+                <th scope="col" class="text-end">Importe</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fila in ventas %}
+            <tr>
+                <td>{{ fila.nombre }}</td>
+                <td class="text-end">{{ fila.unidades }}</td>
+                <td class="text-end text-nowrap">{{ fila.importe }} €</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <th scope="row">Total</th>
+                <td class="text-end fw-semibold">{{ unidades_salidas }}</td>
+                <td class="text-end text-nowrap fw-semibold">{{ ingresado }} €</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+<dl class="row small mb-0">
+    <dt class="col-7 fw-normal text-body-secondary">Compradas</dt>
+    <dd class="col-5 text-end mb-1">{{ unidades_compradas }}</dd>
+    <dt class="col-7 fw-normal text-body-secondary">Salidas (ventas e invitaciones/mermas)</dt>
+    <dd class="col-5 text-end mb-1">− {{ unidades_salidas }}</dd>
+    <dt class="col-7">Stock actual</dt>
+    <dd class="col-5 text-end fw-semibold mb-1{% if bajo_mínimo %} text-danger{% endif %}">{{ stock_actual }}</dd>
+</dl>
+{% if anteriores.unidades %}
+<p class="small text-body-secondary mt-3">
+    Antes del {{ inicio_stock|date:'d/m/Y' }} se vendieron {{ anteriores.unidades }} más por {{ anteriores.importe }} €.
+    No entran en el balance porque esa bebida se compró antes de que se registraran las compras.
+</p>
+{% endif %}

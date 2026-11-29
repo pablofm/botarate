@@ -13,6 +13,17 @@
     <a class="btn btn-primary" href="{% url 'bebida_nueva' %}">Registrar bebida</a>
 </div>
 
+{% if object_list %}
+<h2 class="h5 mb-3">Resumen de todas las bebidas</h2>
+{% include "ventas/cuentas_tarjetas.html" %}
+<div class="row mb-4">
+    <div class="col-lg-6">
+        {% include "ventas/cuentas_salidas.html" %}
+    </div>
+</div>
+
+<h2 class="h5 mb-3">Carta</h2>
+{% endif %}
 <div class="table-responsive">
     <table class="table table-hover align-middle">
         <thead>
@@ -27,7 +38,7 @@
         <tbody>
             {% for bebida in object_list %}
             <tr>
-                <td>{{ bebida.nombre }}</td>
+                <td><a href="{% url 'bebida_detalle' bebida.pk %}">{{ bebida.nombre }}</a></td>
                 <td>{{ bebida.categoría }}</td>
                 <td class="text-end text-nowrap">{{ bebida.precio_venta }} €</td>
                 <td class="text-end{% if bebida.stock_actual < bebida.stock_mínimo %} text-danger fw-semibold{% endif %}">{{ bebida.stock_actual }}</td>

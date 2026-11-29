@@ -25,3 +25,29 @@
     </div>
 </div>
 {% endblock content %}
+
+{% block scripts %}
+{{ form.media }}
+{{ form.socias_por_curso|json_script:'socias-por-curso' }}
+<script>
+    // Se busca a la socia escribiendo, y en la lista solo salen las que aún no están en el curso elegido.
+    (function () {
+        const socia = $('#id_socio');
+        const curso = document.getElementById('id_curso');
+        const sociasPorCurso = JSON.parse(document.getElementById('socias-por-curso').textContent);
+        const todas = socia.find('option').toArray();
+
+        function actualizar() {
+            const elegida = socia.val();
+            const yaEstán = sociasPorCurso[curso.value] || [];
+            const opciones = todas.filter(opción => !opción.value || !yaEstán.includes(Number(opción.value)));
+            socia.empty().append(opciones);
+            socia.val(opciones.some(opción => opción.value === elegida) ? elegida : '').trigger('change');
+        }
+
+        socia.select2({theme: 'bootstrap-5', language: 'es', width: '100%', placeholder: 'Elige una socia'});
+        curso.addEventListener('change', actualizar);
+        actualizar();
+    })();
+</script>
+{% endblock scripts %}

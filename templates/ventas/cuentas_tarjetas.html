@@ -1,0 +1,31 @@
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="text-body-secondary small">Invertido en compras</div>
+                <div class="fs-3 fw-semibold text-nowrap">{{ invertido }} €</div>
+                <div class="small text-body-secondary">{{ unidades_compradas }} unidad{{ unidades_compradas|pluralize:"es" }} en {{ número_compras }} compra{{ número_compras|pluralize }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="text-body-secondary small">Ingresado por ventas</div>
+                <div class="fs-3 fw-semibold text-nowrap">{{ ingresado }} €</div>
+                <div class="small text-body-secondary">desde el {{ inicio_stock|date:'d/m/Y' }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 {% if balance >= 0 %}border-success{% else %}border-danger{% endif %}">
+            <div class="card-body">
+                <div class="text-body-secondary small">Balance (ingresado − invertido)</div>
+                <div class="fs-3 fw-semibold text-nowrap {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}">{% if balance > 0 %}+{% endif %}{{ balance }} €</div>
+                {% if valor_stock %}
+                <div class="small text-body-secondary">Quedan {{ stock_actual }} en stock: a PVP serían {{ valor_stock }} € más</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>

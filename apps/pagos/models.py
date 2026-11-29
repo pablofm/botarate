@@ -1,5 +1,4 @@
 import datetime
-import math
 from collections import defaultdict
 from decimal import Decimal
 
@@ -32,6 +31,20 @@ MESES_POR_MODALIDAD = {
     Modalidad.TRIMESTRAL: 3,
     Modalidad.ANUAL: 12,
 }
+
+
+def fin_del_periodo(modalidad, desde):
+    """Último día que cubre un pago por clase o por meses que empieza en «desde».
+
+    El trimestre que empieza en septiembre llega hasta diciembre: en septiembre solo hay
+    clase medio mes, así que va con el primer trimestre en vez de contar como un mes entero.
+    """
+    meses = MESES_POR_MODALIDAD[modalidad]
+    if not meses:
+        return desde
+    if modalidad == Modalidad.TRIMESTRAL and desde.month == 9:
+        meses = 4
+    return sumar_meses(desde, meses) - datetime.timedelta(days=1)
 
 
 class FormaPago(models.TextChoices):
@@ -85,10 +98,7 @@ class Pago(models.Model):
         """Último día que cubre el pago."""
         if self.modalidad == Modalidad.PUNTUAL:
             return self.curso.último_día or self.desde
-        meses = MESES_POR_MODALIDAD[self.modalidad]
-        if not meses:
-            return self.desde
-        return sumar_meses(self.desde, meses) - datetime.timedelta(days=1)
+        return fin_del_periodo(self.modalidad, self.desde)
 
     def clean(self):
         super().clean()
@@ -113,11 +123,6 @@ class Pago(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(importe__gt=0), name='pago_importe_positivo'),
         ]
-
-
-def meses_entre(primero, último):
-    """Cuántos meses naturales toca el periodo, contando el del principio y el del final."""
-    return (último.year - primero.year) * 12 + último.month - primero.month + 1
 
 
 def previsión_de_ingresos(curso, hoy):
@@ -155,10 +160,12 @@ def previsión_de_ingresos(curso, hoy):
             desde = max(desde, hoy)
             veces = sum(1 for días in range((último_día - desde).days + 1)
                         if curso.se_imparte_el(desde + datetime.timedelta(days=días)))
-        elif desde <= último_día:
-            veces = math.ceil(meses_entre(desde, último_día) / MESES_POR_MODALIDAD[último.modalidad])
         else:
+            # Periodo a periodo, porque no todos duran lo mismo (el trimestre de septiembre).
             veces = 0
+            while desde <= último_día:
+                veces += 1
+                desde = fin_del_periodo(último.modalidad, desde) + datetime.timedelta(days=1)
         if veces:
             pagos[último.modalidad] += veces
             importes[último.modalidad] += veces * último.importe

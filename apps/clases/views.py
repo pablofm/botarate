@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from django.contrib import messages
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
@@ -67,6 +69,12 @@ class CursoDetailView(DetailView):
             context['pagos'] = self.object.pagos.select_related('alumno__socio')
             context['total_asistencias'] = sum(len(clase.asistentes.all()) for clase in self.object.clases.all())
             context['ingresos'] = self.resumen_de_ingresos()
+            # Los pagos de cada alumna, del más antiguo al más reciente, para el listado de alumnas.
+            pagos_por_alumna = defaultdict(list)
+            for pago in self.object.pagos.order_by('fecha', 'pk'):
+                pagos_por_alumna[pago.alumno_id].append(pago)
+            for matrícula in self.object.matrículas.all():
+                matrícula.pagos_hechos = pagos_por_alumna[matrícula.alumno_id]
         return context
 
     def resumen_de_ingresos(self):

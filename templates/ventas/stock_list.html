@@ -18,7 +18,6 @@
     <table class="table table-hover align-middle">
         <thead>
             <tr>
-                <th scope="col" class="text-nowrap">Fecha de compra</th>
                 <th scope="col">Bebida</th>
                 <th scope="col" class="text-end">Unidades</th>
                 <th scope="col" class="text-end text-nowrap">Precio por unidad</th>
@@ -27,11 +26,21 @@
                 <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
             </tr>
         </thead>
+        {% for día in días %}
         <tbody>
-            {% for entrada in object_list %}
+            <tr class="table-light">
+                <th scope="rowgroup" class="text-nowrap">
+                    <span class="text-capitalize">{{ día.fecha|date:'l' }}</span> {{ día.fecha|date:'d/m/Y' }}
+                    <span class="fw-normal text-body-secondary small ms-1">{{ día.compras|length }} compra{{ día.compras|length|pluralize }}</span>
+                </th>
+                <td class="text-end fw-semibold">{{ día.unidades }}</td>
+                <td></td>
+                <td class="text-end text-nowrap fw-semibold">{{ día.coste }} €</td>
+                <td colspan="2"></td>
+            </tr>
+            {% for entrada in día.compras %}
             <tr>
-                <td class="text-nowrap">{{ entrada.fecha|date:'d/m/Y' }}</td>
-                <td>{{ entrada.bebida }}</td>
+                <td class="ps-4">{{ entrada.bebida }}</td>
                 <td class="text-end">{{ entrada.cantidad }}</td>
                 <td class="text-end text-nowrap">{{ entrada.precio_compra }} €</td>
                 <td class="text-end text-nowrap">{{ entrada.coste_total }} €</td>
@@ -39,12 +48,15 @@
                 {% url 'stock_bebida_editar' entrada.pk as editar %}
                 {% include "ventas/acciones.html" with objeto=entrada editar=editar %}
             </tr>
-            {% empty %}
-            <tr>
-                <td colspan="7" class="text-body-secondary">Todavía no hay compras registradas.</td>
-            </tr>
             {% endfor %}
         </tbody>
+        {% empty %}
+        <tbody>
+            <tr>
+                <td colspan="6" class="text-body-secondary">Todavía no hay compras registradas.</td>
+            </tr>
+        </tbody>
+        {% endfor %}
     </table>
 </div>
 

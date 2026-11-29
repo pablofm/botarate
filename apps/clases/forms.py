@@ -130,6 +130,19 @@ class MatricularAlumnaForm(forms.Form):
     exento_pago = forms.BooleanField(
         label='Exenta de pago', required=False, help_text=Matrícula._meta.get_field('exento_pago').help_text)
 
+    class Media:
+        css = {'all': ['https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css',
+                       'https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css']}
+        js = ['https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js',
+              'https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/i18n/es.js']
+
+    def socias_por_curso(self):
+        """Las socias que ya están en cada curso, para quitarlas de la lista al elegirlo."""
+        socias = {}
+        for curso, socia in Matrícula.objects.values_list('curso_id', 'alumno__socio_id'):
+            socias.setdefault(curso, []).append(socia)
+        return socias
+
     def clean(self):
         cleaned_data = super().clean()
         socio = cleaned_data.get('socio')
