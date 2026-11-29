@@ -35,6 +35,7 @@
                 {% include 'socios/columna_ordenable.html' with columna=columnas.comunicacion texto='Comunicación' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.comunidad texto='Comunidad' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.invitada texto='Invitada' clase='text-center' %}
+                {% include 'socios/columna_ordenable.html' with columna=columnas.whatsapp texto='En la comunidad de WhatsApp' icono='whatsapp' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.cursos texto='Cursos' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.notas texto='Notas' clase='text-center' %}
                 <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
@@ -47,7 +48,7 @@
                 <td><a href="{% url 'socio_editar' socio.pk %}">{{ socio.nombre }}</a></td>
                 <td class="text-nowrap pe-1">{{ socio.teléfono }}</td>
                 <td class="ps-1">
-                    <a class="btn btn-sm btn-outline-success"
+                    <a class="btn btn-sm btn-outline-success enlace-whatsapp"
                        href="{{ socio.enlace_whatsapp }}"
                        target="whatsapp"
                        title="Escribir por WhatsApp"
@@ -58,12 +59,21 @@
                 {% include 'socios/consentimiento.html' with activo=socio.quiere_comunicaciones etiqueta='Comunicación' %}
                 {% include 'socios/consentimiento.html' with activo=socio.quiere_whatsapp etiqueta='Comunidad' %}
                 <td class="text-center">
-                    <form class="invitada-comunidad" method="POST" action="{% url 'socio_invitada' socio.pk %}">
+                    <form class="casilla-socia" method="POST" action="{% url 'socio_invitada' socio.pk %}">
                         {% csrf_token %}
                         <input class="form-check-input" type="checkbox" name="invitada_comunidad"
                                {% if socio.invitada_comunidad %}checked{% endif %}
                                title="Invitada a la comunidad"
                                aria-label="{{ socio.nombre }} invitada a la comunidad">
+                    </form>
+                </td>
+                <td class="text-center">
+                    <form class="casilla-socia" method="POST" action="{% url 'socio_comunidad_whatsapp' socio.pk %}">
+                        {% csrf_token %}
+                        <input class="form-check-input" type="checkbox" name="comunidad_whatsapp"
+                               {% if socio.comunidad_whatsapp %}checked{% endif %}
+                               title="En la comunidad de WhatsApp"
+                               aria-label="{{ socio.nombre }} está en la comunidad de WhatsApp">
                     </form>
                 </td>
                 <td>
@@ -104,7 +114,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="10" class="text-body-secondary">
+                <td colspan="11" class="text-body-secondary">
                     {% if view.búsqueda %}Ninguna socia coincide con «{{ view.búsqueda }}».{% else %}Todavía no hay socias dadas de alta.{% endif %}
                 </td>
             </tr>
@@ -148,7 +158,8 @@
 
 {% block scripts %}
 <script>
-    document.querySelectorAll('form.invitada-comunidad').forEach((formulario) => {
+    // Las casillas que se marcan desde el listado: se guardan al momento, sin recargar.
+    document.querySelectorAll('form.casilla-socia').forEach((formulario) => {
         const casilla = formulario.querySelector('input[type=checkbox]');
         casilla.addEventListener('change', async () => {
             // Antes de desactivarla: una casilla desactivada no viaja en el FormData.
@@ -157,7 +168,12 @@
             try {
                 const respuesta = await fetch(formulario.action, {method: 'POST', body: datos});
                 if (!respuesta.ok) throw new Error(respuesta.status);
-                casilla.checked = (await respuesta.json()).invitada_comunidad;
+                const guardado = await respuesta.json();
+                casilla.checked = guardado[casilla.name];
+                // Si cambia el mensaje de WhatsApp (en la comunidad, en blanco), el botón de la fila también.
+                if (guardado.enlace_whatsapp) {
+                    formulario.closest('tr').querySelector('a.enlace-whatsapp').href = guardado.enlace_whatsapp;
+                }
             } catch {
                 casilla.checked = !casilla.checked;
                 alert('No se ha podido guardar. Prueba otra vez.');

@@ -328,6 +328,11 @@ class NotasTests(TestCase):
         self.assertEqual(parse_qs(enlace.query)['text'], [MENSAJE_WHATSAPP])
         self.assertNotIn('+', enlace.query)
 
+    def test_a_quien_ya_está_en_la_comunidad_se_le_escribe_con_el_mensaje_en_blanco(self):
+        enlace = urlsplit(Socio(teléfono='600 123 456', comunidad_whatsapp=True).enlace_whatsapp)
+
+        self.assertEqual(parse_qs(enlace.query), {'phone': ['34600123456']})
+
     def test_el_listado_muestra_los_consentimientos_de_comunicación_y_comunidad(self):
         Socio.objects.filter(pk=self.socia.pk).update(quiere_comunicaciones=True)
 
@@ -441,6 +446,76 @@ class InvitadaComunidadTests(TestCase):
 
     def test_no_sale_en_el_formulario_de_alta(self):
         self.assertNotContains(self.client.get(reverse('socio_nuevo')), 'invitada_comunidad')
+
+
+class ComunidadWhatsappTests(TestCase):
+    """Desde el listado se marca también quién está ya dentro de la comunidad de WhatsApp."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.junta = get_user_model().objects.create_user(
+            email='junta@botarate.es', password='x', is_active=True, junta_directiva=True)
+        cls.socia = Socio.objects.create(
+            nombre='Ana Ruiz', documento='12345678Z', teléfono='600 123 456', email='ana@example.com')
+        cls.url = reverse('socio_comunidad_whatsapp', args=[cls.socia.pk])
+
+    def setUp(self):
+        self.client.force_login(self.junta)
+
+    def test_marca_y_desmarca_desde_el_listado_sin_tocar_la_invitación(self):
+        respuesta = self.client.post(self.url, {'comunidad_whatsapp': 'on'})
+
+        self.assertTrue(respuesta.json()['comunidad_whatsapp'])
+        self.socia.refresh_from_db()
+        self.assertEqual((self.socia.comunidad_whatsapp, self.socia.invitada_comunidad), (True, False))
+
+        self.assertFalse(self.client.post(self.url).json()['comunidad_whatsapp'])
+        self.socia.refresh_from_db()
+        self.assertFalse(self.socia.comunidad_whatsapp)
+
+    def test_al_marcarla_devuelve_el_enlace_nuevo_para_el_botón_de_whatsapp(self):
+        # Ya dentro: mensaje en blanco. Fuera otra vez: vuelve la invitación.
+        enlace = self.client.post(self.url, {'comunidad_whatsapp': 'on'}).json()['enlace_whatsapp']
+        self.assertNotIn('text=', enlace)
+
+        enlace = self.client.post(self.url).json()['enlace_whatsapp']
+        self.assertEqual(parse_qs(urlsplit(enlace).query)['text'], [MENSAJE_WHATSAPP])
+
+    def test_el_listado_pone_el_mensaje_según_esté_o_no_en_la_comunidad(self):
+        Socio.objects.create(nombre='Zoe Paz', documento='00000000T', teléfono='600 000 000',
+                             email='zoe@example.com', comunidad_whatsapp=True)
+
+        listado = self.client.get(reverse('socios')).content.decode()
+
+        self.assertIn(Socio.objects.get(nombre='Ana Ruiz').enlace_whatsapp.replace('&', '&amp;'), listado)
+        self.assertIn('href="https://web.whatsapp.com/send?phone=34600000000"', listado)
+
+    def test_el_listado_tiene_la_columna_con_el_logo_y_la_casilla(self):
+        listado = self.client.get(reverse('socios')).content.decode()
+
+        self.assertIn('bi-whatsapp text-success', listado)
+        self.assertIn(f'action="{self.url}"', listado)
+        self.assertInHTML(
+            '<input class="form-check-input" type="checkbox" name="comunidad_whatsapp"'
+            ' title="En la comunidad de WhatsApp" aria-label="Ana Ruiz está en la comunidad de WhatsApp">',
+            listado)
+
+    def test_se_ordena_por_la_columna(self):
+        Socio.objects.create(nombre='Zoe Paz', documento='00000000T', teléfono='600 000 000',
+                             email='zoe@example.com', comunidad_whatsapp=True)
+
+        socias = self.client.get(reverse('socios'), {'orden': '-whatsapp'}).context['object_list']
+
+        self.assertEqual([socia.nombre for socia in socias][0], 'Zoe Paz')
+
+    def test_solo_la_junta_directiva(self):
+        profesor = get_user_model().objects.create_user(
+            email='profe@botarate.es', password='x', is_active=True, es_profesor=True)
+        self.client.force_login(profesor)
+
+        self.assertEqual(self.client.post(self.url, {'comunidad_whatsapp': 'on'}).status_code, 403)
+        self.socia.refresh_from_db()
+        self.assertFalse(self.socia.comunidad_whatsapp)
 
 
 class CursosEnLaFichaTests(TestCase):

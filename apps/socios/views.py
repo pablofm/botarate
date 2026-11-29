@@ -29,10 +29,10 @@ class SocioListView(SoloJuntaDirectivaMixin, ListView):
     # pulsarlas la primera vez: la fecha, de la más reciente; las notas, de más a menos;
     # los consentimientos, primero quienes los dieron.
     COLUMNAS_ORDENABLES = {'fecha_alta': '-', 'nombre': '', 'comunicacion': '-',
-                           'comunidad': '-', 'invitada': '-', 'cursos': '', 'notas': '-'}
+                           'comunidad': '-', 'invitada': '-', 'whatsapp': '-', 'cursos': '', 'notas': '-'}
     # Las columnas que se llaman distinto que el campo por el que se ordenan.
     CAMPOS_DE_COLUMNA = {'comunicacion': 'quiere_comunicaciones', 'comunidad': 'quiere_whatsapp',
-                         'invitada': 'invitada_comunidad'}
+                         'invitada': 'invitada_comunidad', 'whatsapp': 'comunidad_whatsapp'}
     ORDEN_POR_DEFECTO = 'nombre'
 
     @cached_property
@@ -127,21 +127,41 @@ class SocioUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
         return reverse('socios')
 
 
-class InvitadaComunidadView(SoloJuntaDirectivaMixin, View):
-    """Marca o desmarca desde el listado que a la socia ya se la invitó a la comunidad.
+class CasillaDelListadoView(SoloJuntaDirectivaMixin, View):
+    """Marca o desmarca desde el listado una casilla de la socia («campo»).
 
     Se manda el valor, no «cambiar»: así dos clics seguidos o dos pestañas abiertas no
     lo dejan al revés de lo que se ve en pantalla.
     """
 
     http_method_names = ['post']
+    campo = ''
 
     def post(self, request, pk):
         socio = get_object_or_404(Socio, pk=pk)
-        socio.invitada_comunidad = request.POST.get('invitada_comunidad') == 'on'
-        socio.save(update_fields=['invitada_comunidad'])
+        setattr(socio, self.campo, request.POST.get(self.campo) == 'on')
+        socio.save(update_fields=[self.campo])
         # El listado lo manda con fetch para no recargarse ni perder dónde se estaba.
-        return JsonResponse({'invitada_comunidad': socio.invitada_comunidad})
+        return JsonResponse(self.respuesta(socio))
+
+    def respuesta(self, socio):
+        return {self.campo: getattr(socio, self.campo)}
+
+
+class InvitadaComunidadView(CasillaDelListadoView):
+    """Si a la socia ya se la invitó a la comunidad."""
+
+    campo = 'invitada_comunidad'
+
+
+class ComunidadWhatsappView(CasillaDelListadoView):
+    """Si la socia ya está dentro de la comunidad de WhatsApp."""
+
+    campo = 'comunidad_whatsapp'
+
+    def respuesta(self, socio):
+        # Cambia el mensaje con el que se le escribe: el listado actualiza el enlace al momento.
+        return {**super().respuesta(socio), 'enlace_whatsapp': socio.enlace_whatsapp}
 
 
 class NotaCreateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, CreateView):

@@ -78,6 +78,8 @@ class Socio(models.Model):
                   'en la comunidad interna.')
     # Lo marca el equipo desde el listado cuando ya la ha añadido al grupo; no sale en el alta.
     invitada_comunidad = models.BooleanField('invitada a la comunidad', default=False)
+    # También desde el listado: si ya está dentro de la comunidad de WhatsApp, no solo invitada.
+    comunidad_whatsapp = models.BooleanField('en la comunidad de WhatsApp', default=False)
 
     def clean(self):
         super().clean()
@@ -92,16 +94,19 @@ class Socio(models.Model):
 
     @property
     def enlace_whatsapp(self):
-        """El enlace para escribirle por WhatsApp Web con la invitación a la comunidad ya
-        escrita: pide el número con prefijo y solo dígitos, así que a los que no lo traen
-        se les supone el de España."""
+        """El enlace para escribirle por WhatsApp Web. A quien aún no está en la comunidad,
+        con la invitación ya escrita; a quien ya está, con el mensaje en blanco, que la
+        invitación ya no pinta nada. WhatsApp pide el número con prefijo y solo dígitos,
+        así que a los que no lo traen se les supone el de España."""
         número = re.sub(r'\D', '', self.teléfono)
         if número.startswith('00'):
             número = número[2:]
         elif not self.teléfono.startswith('+'):
             número = f'34{número}'
-        return 'https://web.whatsapp.com/send?' + urlencode(
-            {'phone': número, 'text': MENSAJE_WHATSAPP}, quote_via=quote)
+        parámetros = {'phone': número}
+        if not self.comunidad_whatsapp:
+            parámetros['text'] = MENSAJE_WHATSAPP
+        return 'https://web.whatsapp.com/send?' + urlencode(parámetros, quote_via=quote)
 
     @property
     def es_alumno(self):
