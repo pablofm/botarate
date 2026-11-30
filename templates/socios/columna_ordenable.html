@@ -1,6 +1,6 @@
 <th scope="col" class="text-nowrap{% if clase %} {{ clase }}{% endif %}"{% if columna.sentido %} aria-sort="{{ columna.sentido }}"{% endif %}>
     <a class="link-body-emphasis link-underline link-underline-opacity-0 link-underline-opacity-75-hover"
-       href="{{ columna.url }}"{% if icono %} title="{{ texto }}"{% endif %}>{% if icono %}<i class="bi bi-{{ icono }} text-success" aria-hidden="true"></i><span class="visually-hidden">{{ texto }}</span>{% else %}{{ texto }}{% endif %}{% if columna.sentido == 'ascending' %}
+       href="{{ columna.url }}"{% if icono %} title="{{ texto }}"{% endif %}>{% if icono %}<i class="bi bi-{{ icono }} text-{{ color|default:'success' }}" aria-hidden="true"></i><span class="visually-hidden">{{ texto }}</span>{% else %}{{ texto }}{% endif %}{% if columna.sentido == 'ascending' %}
         <i class="bi bi-caret-up-fill small" aria-hidden="true"></i>{% elif columna.sentido == 'descending' %}
         <i class="bi bi-caret-down-fill small" aria-hidden="true"></i>{% endif %}</a>
 </th>

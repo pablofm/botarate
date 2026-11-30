@@ -32,8 +32,8 @@
                 {% include 'socios/columna_ordenable.html' with columna=columnas.fecha_alta texto='Fecha de alta' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.nombre texto='Nombre' %}
                 <th scope="col" colspan="2">Teléfono</th>
-                {% include 'socios/columna_ordenable.html' with columna=columnas.comunicacion texto='Comunicación' clase='text-center' %}
-                {% include 'socios/columna_ordenable.html' with columna=columnas.comunidad texto='Comunidad' clase='text-center' %}
+                {% include 'socios/columna_ordenable.html' with columna=columnas.comunicacion texto='Comunicación' icono='envelope' color='primary' clase='text-center' %}
+                {% include 'socios/columna_ordenable.html' with columna=columnas.comunidad texto='Comunidad' icono='people' color='primary' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.invitada texto='Invitada' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.whatsapp texto='En la comunidad de WhatsApp' icono='whatsapp' clase='text-center' %}
                 {% include 'socios/columna_ordenable.html' with columna=columnas.cursos texto='Cursos' %}
@@ -45,7 +45,7 @@
             {% for socio in object_list %}
             <tr>
                 <td class="text-nowrap">{{ socio.fecha_alta|date:'d/m/Y' }}</td>
-                <td><a href="{% url 'socio_editar' socio.pk %}">{{ socio.nombre }}</a></td>
+                <td class="text-nowrap"><a href="{% url 'socio_editar' socio.pk %}">{{ socio.nombre }}</a></td>
                 <td class="text-nowrap pe-1">{{ socio.teléfono }}</td>
                 <td class="ps-1">
                     <a class="btn btn-sm btn-outline-success enlace-whatsapp"
@@ -77,11 +77,17 @@
                     </form>
                 </td>
                 <td>
-                    {% for curso in socio.alumno.cursos.all %}
-                    <a href="{% url 'curso_detalle' curso.pk %}">{{ curso.nombre }}</a>{% if not forloop.last %}, {% endif %}
-                    {% empty %}
+                    {% with cursos=socio.alumno.cursos.all %}
+                    {% if cursos %}
+                    <ul class="list-unstyled mb-0">
+                        {% for curso in cursos %}
+                        <li><a href="{% url 'curso_detalle' curso.pk %}">{{ curso.nombre }}</a></li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
                     <span class="text-body-secondary">No va a clase</span>
-                    {% endfor %}
+                    {% endif %}
+                    {% endwith %}
                 </td>
                 <td class="text-center">
                     {% if socio.notas.all %}
