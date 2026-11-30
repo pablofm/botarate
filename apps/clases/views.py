@@ -83,10 +83,21 @@ class CursoDetailView(DetailView):
             pagos_por_alumna = defaultdict(list)
             for pago in self.object.pagos.order_by('fecha', 'pk'):
                 pagos_por_alumna[pago.alumno_id].append(pago)
+            # Las que no tienen un pago que cubra hoy, igual que en el aviso y en la lista de cursos.
+            sin_pagar, _ = matrículas_por_pagar(timezone.localdate())
+            pendientes = {pendiente['matrícula'].pk for pendiente in sin_pagar}
             for matrícula in self.object.matrículas.all():
+                matrícula.pago_pendiente = matrícula.pk in pendientes
                 matrícula.pagos_hechos = pagos_por_alumna[matrícula.alumno_id]
                 # El pago único cubre el curso puntual entero: después no queda nada que pagar.
                 matrícula.pagado_entero = any(pago.modalidad == Modalidad.PUNTUAL for pago in matrícula.pagos_hechos)
+            # Las asistencias de quien tiene un pago pendiente van en gris: así se ve si sigue
+            # viniendo o si ha dejado el curso sin darse de baja.
+            alumnas_pendientes = {matrícula.alumno_id for matrícula in self.object.matrículas.all()
+                                  if matrícula.pago_pendiente}
+            for clase in self.object.clases.all():
+                for alumno in clase.asistentes.all():
+                    alumno.pago_pendiente = alumno.pk in alumnas_pendientes
         return context
 
     def resumen_de_ingresos(self):

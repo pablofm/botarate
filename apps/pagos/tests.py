@@ -6,8 +6,9 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from apps.clases.models import Alumno, Curso, DíaSemana, Matrícula, Sesión, TipoCurso
+from apps.clases.models import Alumno, Clase, Curso, DíaSemana, Matrícula, Sesión, TipoCurso
 from apps.socios.models import Socio
 
 from .context_processors import matrículas_por_pagar
@@ -434,6 +435,48 @@ class AvisoDePagosTests(TestCase):
 
     def test_el_profesorado_no_ve_la_marca_de_pagos_pendientes(self):
         self.assertEqual(self.cursos_marcados(self.profesor), set())
+
+    def alumnas_marcadas(self, usuario):
+        self.client.force_login(usuario)
+        with mock.patch('apps.clases.views.timezone.localdate', return_value=self.HOY):
+            curso = self.client.get(reverse('curso_detalle', args=[self.curso.pk])).context['object']
+        return {matrícula.alumno.socio.nombre for matrícula in curso.matrículas.all()
+                if getattr(matrícula, 'pago_pendiente', False)}
+
+    def test_en_el_curso_se_marcan_las_alumnas_con_pagos_pendientes(self):
+        self.assertEqual(self.alumnas_marcadas(self.administrativo), {'Ana Ruiz'})
+        self.assertContains(self.client.get(reverse('curso_detalle', args=[self.curso.pk])),
+                            'No tiene un pago que cubra hoy')
+
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1))
+
+        self.assertEqual(self.alumnas_marcadas(self.administrativo), set())
+
+    def test_el_profesorado_no_ve_la_marca_de_pago_pendiente_de_las_alumnas(self):
+        self.assertEqual(self.alumnas_marcadas(self.profesor), set())
+
+    def asistencias_en_gris(self, usuario):
+        inicio = timezone.make_aware(datetime.datetime(2026, 10, 28, 19, 45))
+        clase = Clase.objects.create(curso=self.curso, profesor=self.profesor, inicio=inicio,
+                                     fin=inicio + datetime.timedelta(hours=1))
+        clase.asistentes.add(self.alumna)
+        self.client.force_login(usuario)
+        with mock.patch('apps.clases.views.timezone.localdate', return_value=self.HOY):
+            curso = self.client.get(reverse('curso_detalle', args=[self.curso.pk])).context['object']
+        return {alumno.socio.nombre for clase in curso.clases.all() for alumno in clase.asistentes.all()
+                if getattr(alumno, 'pago_pendiente', False)}
+
+    def test_las_asistencias_de_quien_tiene_un_pago_pendiente_van_en_gris(self):
+        self.assertEqual(self.asistencias_en_gris(self.administrativo), {'Ana Ruiz'})
+        self.assertContains(self.client.get(reverse('curso_detalle', args=[self.curso.pk])),
+                            'Ana Ruiz<span class="visually-hidden"> (pago pendiente)</span>')
+
+    def test_con_el_pago_al_día_las_asistencias_no_van_en_gris(self):
+        self.pagar(Modalidad.MENSUAL, datetime.date(2026, 10, 1))
+        self.assertEqual(self.asistencias_en_gris(self.administrativo), set())
+
+    def test_el_profesorado_no_ve_las_asistencias_en_gris(self):
+        self.assertEqual(self.asistencias_en_gris(self.profesor), set())
 
     def test_el_modal_de_avisos_tiene_las_tres_columnas_aunque_alguna_esté_vacía(self):
         # Sin pagos hay aviso de hoy; no hay nada próximo.

@@ -58,6 +58,7 @@
                 {% if user.junta_directiva %}
                 <td>
                     {% if object.finalizado %}{{ alumno.socio.nombre }}{% else %}<a href="{% url 'matricula_editar' matrícula.pk %}">{{ alumno.socio.nombre }}</a>{% endif %}
+                    {% if matrícula.pago_pendiente %}<span class="badge text-bg-danger fw-bold ms-2 avisos" title="No tiene un pago que cubra hoy">!!<span class="visually-hidden"> No tiene un pago que cubra hoy</span></span>{% endif %}
                 </td>
                 {% else %}
                 <td>{{ alumno.socio.nombre }}</td>
@@ -269,7 +270,11 @@
                     <div class="d-flex flex-wrap align-items-center gap-1">
                         <span class="small text-body-secondary me-1">{{ asistentes|length }} de {{ object.matrículas.all|length }}:</span>
                         {% for alumno in asistentes %}
+                        {% if alumno.pago_pendiente %}
+                        <span class="badge rounded-pill text-bg-secondary border fw-normal" title="Tiene un pago pendiente">{{ alumno.socio.nombre }}<span class="visually-hidden"> (pago pendiente)</span></span>
+                        {% else %}
                         <span class="badge rounded-pill text-bg-light border fw-normal">{{ alumno.socio.nombre }}</span>
+                        {% endif %}
                         {% endfor %}
                     </div>
                     {% else %}
