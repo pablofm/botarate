@@ -263,6 +263,54 @@ class ClaseListTests(TestCase):
         self.clase.refresh_from_db()
         self.assertEqual(self.clase.reporte, 'Se corrigió la hora.')
 
+    def alumna_de_acrobacia(self, documento):
+        alumna = Alumno.objects.create(socio=Socio.objects.create(
+            nombre='Marta Ruiz', documento=documento, teléfono='600111222'))
+        Matrícula.objects.create(alumno=alumna, curso=self.curso)
+        return alumna
+
+    def editar_clase(self, **datos):
+        return self.client.post(reverse('clase_editar', args=[self.clase.pk]), {
+            'curso': self.curso.pk,
+            'profesor': self.profesor.pk,
+            'inicio': self.clase.inicio.isoformat(),
+            'fin': self.clase.fin.isoformat(),
+            'reporte': 'Se corrigió la hora.',
+            **datos})
+
+    def test_al_editar_la_clase_se_conserva_la_asistencia_de_quien_se_desmatriculó(self):
+        alumna = self.alumna_de_acrobacia('12345678Z')
+        self.clase.asistentes.add(alumna)
+        self.client.force_login(self.administrativo)
+
+        self.client.post(reverse('alumno_desmatricular', args=[self.curso.pk, alumna.pk]))
+        self.assertFalse(Matrícula.objects.filter(alumno=alumna).exists())
+        self.assertQuerySetEqual(self.clase.asistentes.all(), [alumna])
+
+        respuesta = self.editar_clase(asistentes=[alumna.pk])
+
+        self.assertRedirects(respuesta, reverse('clases'))
+        self.clase.refresh_from_db()
+        self.assertEqual(self.clase.reporte, 'Se corrigió la hora.')
+        self.assertQuerySetEqual(self.clase.asistentes.all(), [alumna])
+
+    def test_no_se_añade_a_la_clase_a_quien_no_está_matriculada_ni_asistió(self):
+        alumna = self.alumna_de_acrobacia('12345678Z')
+        alumna.cursos.remove(self.curso)
+        self.client.force_login(self.administrativo)
+
+        self.assertContains(self.editar_clase(asistentes=[alumna.pk]), 'no están matriculados en Acrobacia')
+        self.assertFalse(self.clase.asistentes.exists())
+
+    def test_al_cambiar_la_clase_de_curso_no_valen_las_asistentes_del_anterior(self):
+        alumna = self.alumna_de_acrobacia('12345678Z')
+        self.clase.asistentes.add(alumna)
+        self.client.force_login(self.administrativo)
+
+        respuesta = self.editar_clase(curso=self.curso_ajeno.pk, asistentes=[alumna.pk])
+
+        self.assertContains(respuesta, 'no están matriculados en Esgrima escénica')
+
     def test_la_administración_elimina_una_clase_terminada(self):
         eliminar = reverse('clase_eliminar', args=[self.clase.pk])
         self.client.force_login(self.administrativo)

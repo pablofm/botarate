@@ -198,8 +198,11 @@ class ClaseForm(forms.ModelForm):
         curso = cleaned_data.get('curso')
         asistentes = cleaned_data.get('asistentes')
         if curso and asistentes:
-            matriculados = set(curso.alumnos.values_list('pk', flat=True))
-            ajenos = [str(alumno) for alumno in asistentes if alumno.pk not in matriculados]
+            admitidos = set(curso.alumnos.values_list('pk', flat=True))
+            if self.instance.pk and 'curso' not in self.changed_data:
+                # Quien ya constaba como asistente sigue valiendo aunque luego se desmatriculara.
+                admitidos.update(self.instance.asistentes.values_list('pk', flat=True))
+            ajenos = [str(alumno) for alumno in asistentes if alumno.pk not in admitidos]
             if ajenos:
                 raise forms.ValidationError(
                     f"Estos alumnos no están matriculados en {curso.nombre}: {', '.join(ajenos)}")
