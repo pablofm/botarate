@@ -174,3 +174,99 @@ def previsión_de_ingresos(curso, hoy):
              for modalidad in Modalidad if modalidad in pagos]
     return {**vacía, 'por_modalidad': filas, 'pagos': sum(pagos.values()),
             'importe': sum(importes.values(), Decimal('0')), 'sin_pagos': sin_pagos}
+
+
+def último_día_del_mes(primer_día):
+    return sumar_meses(primer_día, 1) - datetime.timedelta(days=1)
+
+
+# Las columnas del resumen del mes, siempre las mismas aunque estén vacías, para comparar
+# un mes con otro. El pago único y la clase suelta van juntos: los dos se pagan de una vez.
+COLUMNAS_DEL_RESUMEN = {
+    'MENSUAL': 'Mensual',
+    'TRIMESTRAL': 'Trimestral',
+    'ANUAL': 'Anual',
+    'SUELTO': 'Pago único / una clase',
+}
+COLUMNA_DEL_RESUMEN = {
+    Modalidad.MENSUAL: 'MENSUAL',
+    Modalidad.TRIMESTRAL: 'TRIMESTRAL',
+    Modalidad.ANUAL: 'ANUAL',
+    Modalidad.PUNTUAL: 'SUELTO',
+    Modalidad.CLASE: 'SUELTO',
+}
+
+
+def resumen_del_mes(primer_día):
+    """El dinero que genera cada curso en el mes que empieza en «primer_día».
+
+    Cuenta todos los pagos que cubren algún día del mes, da igual cuándo se cobraran:
+    las clases sueltas y los mensuales, enteros; los trimestrales, anuales y pagos únicos,
+    en la parte que le toca al mes (véase parte_proporcional). Por curso y columna
+    (COLUMNAS_DEL_RESUMEN), cuántos pagos y cuánto dinero.
+    """
+    último_día = último_día_del_mes(primer_día)
+    # Ninguno por meses dura más de un año; el pago único dura lo que el curso.
+    candidatos = Pago.objects.filter(
+        models.Q(modalidad=Modalidad.PUNTUAL) | models.Q(desde__gt=sumar_meses(primer_día, -12)),
+        desde__lte=último_día,
+    ).select_related('curso').prefetch_related('curso__sesiones').order_by('curso__nombre')
+
+    por_curso, cubren = {}, set()
+    for pago in candidatos:
+        if pago.hasta < primer_día:
+            continue
+        parte = parte_proporcional(pago, primer_día, último_día)
+        if not parte:
+            continue
+        fila = por_curso.setdefault(pago.curso_id, {
+            'curso': pago.curso, 'pagos': defaultdict(int), 'importes': defaultdict(Decimal)})
+        cubren.add(pago.pk)
+        columna = COLUMNA_DEL_RESUMEN[pago.modalidad]
+        fila['pagos'][columna] += 1
+        fila['importes'][columna] += parte
+
+    def celdas(pagos, importes):
+        return [{'pagos': pagos[columna], 'importe': importes[columna]} for columna in COLUMNAS_DEL_RESUMEN]
+
+    filas = [{'curso': fila['curso'], 'celdas': celdas(fila['pagos'], fila['importes']),
+              'importe': sum(fila['importes'].values(), Decimal('0'))}
+             for fila in por_curso.values()]
+    pagos_totales, importes_totales = defaultdict(int), defaultdict(Decimal)
+    for fila in por_curso.values():
+        for columna in fila['pagos']:
+            pagos_totales[columna] += fila['pagos'][columna]
+            importes_totales[columna] += fila['importes'][columna]
+    # Lo que entró en caja en el mes, por fecha de pago: cada pago entero, sea del mes que sea.
+    pagos_ingresados, importes_ingresados = defaultdict(int), defaultdict(Decimal)
+    for pago in Pago.objects.filter(fecha__range=(primer_día, último_día)).only('modalidad', 'importe'):
+        columna = COLUMNA_DEL_RESUMEN[pago.modalidad]
+        pagos_ingresados[columna] += 1
+        importes_ingresados[columna] += pago.importe
+    return {
+        'modalidades': list(COLUMNAS_DEL_RESUMEN.values()),
+        'filas': filas,
+        'totales': celdas(pagos_totales, importes_totales),
+        'importe': sum((fila['importe'] for fila in filas), Decimal('0')),
+        # Los pagos que cuentan en la tabla, para listarlos.
+        'cubren': cubren,
+        'ingresado': celdas(pagos_ingresados, importes_ingresados),
+        'importe_ingresado': sum(importes_ingresados.values(), Decimal('0')),
+    }
+
+
+def parte_proporcional(pago, primer_día, último_día):
+    """Lo que le toca del pago al mes que va de «primer_día» a «último_día».
+
+    El pago se reparte entre las clases del curso que cubre: así el verano, en que no hay
+    clase, no se lleva nada de un anual, y un mes con menos clases se lleva menos. Si lo
+    que cubre no tiene ninguna clase, se reparte por días.
+    """
+    curso = pago.curso
+    días = [pago.desde + datetime.timedelta(days=n) for n in range((pago.hasta - pago.desde).days + 1)]
+    # se_imparte_el ya descarta los días fuera de las fechas del curso.
+    clases = [día for día in días if curso.se_imparte_el(día)] \
+        if curso.primer_día and curso.último_día else []
+    contados = clases or días
+    del_mes = sum(1 for día in contados if primer_día <= día <= último_día)
+    return (pago.importe * del_mes / len(contados)).quantize(Decimal('0.01'))

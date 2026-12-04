@@ -13,8 +13,9 @@ from django.views.generic import CreateView, ListView, TemplateView, UpdateView,
 
 from apps.accounts.mixins import SoloJuntaDirectivaMixin
 from apps.clases.models import Matrícula
+from apps.pagos.models import Pago
 
-from .forms import NotaForm, SocioForm
+from .forms import NotaForm, SocioEditarForm, SocioForm
 from .models import Nota, Socio
 
 
@@ -107,7 +108,7 @@ class SocioUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
     """Corrige la ficha de una socia ya dada de alta, desde el listado."""
 
     model = Socio
-    form_class = SocioForm
+    form_class = SocioEditarForm
     template_name = 'socios/socio_editar.html'
     success_message = 'Ficha de %(nombre)s actualizada.'
 
@@ -121,6 +122,9 @@ class SocioUpdateView(SoloJuntaDirectivaMixin, SuccessMessageMixin, UpdateView):
             .select_related('curso')
             .prefetch_related('curso__sesiones')
             .order_by('curso__días_semana', 'curso__hora_inicio', 'curso__nombre'))
+        # Del más reciente al más antiguo, también los de cursos de los que ya se desmatriculó.
+        context['pagos'] = Pago.objects.filter(alumno__socio=self.object).select_related('curso')
+        context['total_pagado'] = sum(pago.importe for pago in context['pagos'])
         return context
 
     def get_success_url(self):

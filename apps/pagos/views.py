@@ -1,4 +1,7 @@
+import datetime
+
 from django.contrib import messages
+from django.db.models import Q
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
@@ -7,7 +10,7 @@ from apps.accounts.mixins import SoloJuntaDirectivaMixin
 from apps.clases.models import Matrícula
 
 from .forms import PagoForm
-from .models import Pago
+from .models import Pago, resumen_del_mes, sumar_meses
 
 
 class PagoListView(SoloJuntaDirectivaMixin, ListView):
@@ -15,7 +18,28 @@ class PagoListView(SoloJuntaDirectivaMixin, ListView):
     template_name = 'pagos/pago_list.html'
 
     def get_queryset(self):
-        return super().get_queryset().select_related('alumno__socio', 'curso', 'registrado_por')
+        """Los pagos del mes elegido: los cobrados en él y los que cuentan en su resumen."""
+        self.mes = self.mes_elegido()
+        self.resumen = resumen_del_mes(self.mes)
+        return super().get_queryset().filter(
+            Q(fecha__range=(self.mes, sumar_meses(self.mes, 1) - datetime.timedelta(days=1)))
+            | Q(pk__in=self.resumen['cubren'])
+        ).select_related('alumno__socio', 'curso', 'registrado_por')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['mes'] = self.mes
+        context['mes_anterior'] = sumar_meses(self.mes, -1)
+        context['mes_siguiente'] = sumar_meses(self.mes, 1)
+        context['resumen'] = self.resumen
+        return context
+
+    def mes_elegido(self):
+        """El día 1 del mes del resumen: el de «?mes=AAAA-MM» o, si no viene o no vale, el actual."""
+        try:
+            return datetime.datetime.strptime(self.request.GET.get('mes', ''), '%Y-%m').date()
+        except ValueError:
+            return timezone.localdate().replace(day=1)
 
 
 class PagoCreateView(SoloJuntaDirectivaMixin, CreateView):

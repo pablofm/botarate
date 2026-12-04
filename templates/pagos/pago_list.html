@@ -7,10 +7,79 @@
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">Pagos ({{ object_list|length }})</h1>
+    <h1 class="h3 mb-0">Pagos</h1>
     <a class="btn btn-primary" href="{% url 'pago_nuevo' %}">Registrar pago</a>
 </div>
 
+<section class="mb-5" aria-labelledby="resumen-mes">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h2 class="h5 mb-0" id="resumen-mes">Resumen de <span class="text-lowercase">{{ mes|date:'F Y' }}</span></h2>
+    <form method="GET" class="d-flex gap-2 align-items-center">
+        <a class="btn btn-sm btn-outline-secondary" href="?mes={{ mes_anterior|date:'Y-m' }}" aria-label="Mes anterior">
+            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+        </a>
+        <label class="visually-hidden" for="mes">Mes</label>
+        <input class="form-control form-control-sm" type="month" id="mes" name="mes" value="{{ mes|date:'Y-m' }}" onchange="this.form.submit()">
+        <a class="btn btn-sm btn-outline-secondary" href="?mes={{ mes_siguiente|date:'Y-m' }}" aria-label="Mes siguiente">
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </a>
+    </form>
+</div>
+
+{% if resumen.filas or resumen.importe_ingresado %}
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col">Curso</th>
+                {% for modalidad in resumen.modalidades %}
+                <th scope="col" class="text-end text-nowrap">{{ modalidad }}</th>
+                {% endfor %}
+                <th scope="col" class="text-end">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fila in resumen.filas %}
+            <tr>
+                <th scope="row" class="fw-normal"><a href="{% url 'curso_detalle' fila.curso.pk %}">{{ fila.curso.nombre }}</a></th>
+                {% for celda in fila.celdas %}
+                {% include 'pagos/resumen_celda.html' %}
+                {% endfor %}
+                <td class="text-end text-nowrap fw-semibold">{{ fila.importe }} €</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="fw-semibold">
+                <th scope="row">Total del mes</th>
+                {% for celda in resumen.totales %}
+                {% include 'pagos/resumen_celda.html' %}
+                {% endfor %}
+                <td class="text-end text-nowrap fs-5">{{ resumen.importe }} €</td>
+            </tr>
+            <tr class="fw-semibold">
+                <th scope="row" class="text-uppercase">Total ingresado</th>
+                {% for celda in resumen.ingresado %}
+                {% include 'pagos/resumen_celda.html' %}
+                {% endfor %}
+                <td class="text-end text-nowrap fs-5">{{ resumen.importe_ingresado }} €</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+<p class="small text-body-secondary">
+    Cuenta cada pago que cubre algún día del mes, se cobrara cuando se cobrara: los mensuales y las clases sueltas, enteros;
+    los trimestrales, anuales y pagos únicos, en la parte proporcional a las clases del mes.
+    Entre paréntesis, cuántos pagos hay de cada modalidad.
+    El total ingresado, en cambio, es lo que se cobró este mes por fecha de pago, cada pago entero, sea del mes que sea.
+</p>
+{% else %}
+<p class="text-body-secondary">Ningún pago se cobró este mes ni lo cubre.</p>
+{% endif %}
+</section>
+
+<h2 class="h5 mb-1">Pagos de <span class="text-lowercase">{{ mes|date:'F Y' }}</span> ({{ object_list|length }})</h2>
+<p class="small text-body-secondary mb-3">Los cobrados este mes y los que cubren alguno de sus días, aunque se cobraran en otro.</p>
 <div class="table-responsive">
     <table class="table table-hover align-middle">
         <thead>
@@ -57,7 +126,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="9" class="text-body-secondary">Todavía no hay pagos registrados.</td>
+                <td colspan="9" class="text-body-secondary">Ningún pago se cobró este mes ni lo cubre.</td>
             </tr>
             {% endfor %}
         </tbody>

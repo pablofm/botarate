@@ -18,7 +18,17 @@ class SocioForm(forms.ModelForm):
         # Django genera los BooleanField del modelo siempre como opcionales, así que
         # los consentimientos legales hay que exigirlos aquí.
         for consentimiento in self.CONSENTIMIENTOS_OBLIGATORIOS:
-            self.fields[consentimiento].required = True
+            if consentimiento in self.fields:
+                self.fields[consentimiento].required = True
+
+
+class SocioEditarForm(SocioForm):
+    """La ficha de una socia ya dada de alta: los consentimientos legales los aceptó al
+    darse de alta y no se tocan, así que no salen."""
+
+    class Meta(SocioForm.Meta):
+        fields = [campo for campo in SocioForm.Meta.fields
+                  if campo not in SocioForm.CONSENTIMIENTOS_OBLIGATORIOS]
 
 
 class SocioChoiceField(forms.ModelChoiceField):

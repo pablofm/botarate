@@ -21,19 +21,37 @@
         <form method="POST">
             {% csrf_token %}
             {% bootstrap_form_errors form type='non_fields' %}
-            {% bootstrap_field form.nombre %}
-            {% bootstrap_field form.tipo_documento %}
-            {% bootstrap_field form.documento %}
-            {% bootstrap_field form.teléfono %}
-            {% bootstrap_field form.email %}
+            <div class="row g-4">
+                <div class="col-lg-8">
+                    <div class="row g-3">
+                        <div class="col-md-6">{% bootstrap_field form.nombre %}</div>
+                        <div class="col-md-3">{% bootstrap_field form.tipo_documento %}</div>
+                        <div class="col-md-3">{% bootstrap_field form.documento %}</div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-4">{% bootstrap_field form.teléfono %}</div>
+                        <div class="col-md-8">{% bootstrap_field form.email %}</div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <h2 class="h6">Legales</h2>
+                    {% if object.acepta_tratamiento_datos and object.acepta_inscripción %}
+                    <p class="small text-body-secondary">
+                        <i class="bi bi-check-lg text-success" aria-hidden="true"></i>
+                        Las condiciones legales son obligatorias y la socia las ha aceptado.
+                    </p>
+                    {% else %}
+                    <p class="small text-danger">
+                        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                        Las condiciones legales son obligatorias y no consta que la socia las haya aceptado.
+                    </p>
+                    {% endif %}
 
-            <h2 class="h6 mt-4">Legales</h2>
-            {% bootstrap_field form.acepta_tratamiento_datos %}
-            {% bootstrap_field form.acepta_inscripción %}
-
-            <h2 class="h6 mt-4">Comunicaciones</h2>
-            {% bootstrap_field form.quiere_comunicaciones %}
-            {% bootstrap_field form.quiere_whatsapp %}
+                    <h2 class="h6 mt-4">Comunicaciones</h2>
+                    {% bootstrap_field form.quiere_comunicaciones %}
+                    {% bootstrap_field form.quiere_whatsapp %}
+                </div>
+            </div>
 
             <button class="btn btn-primary mt-4" type="submit">Guardar cambios</button>
             <a class="btn btn-link mt-4" href="{% url 'socios' %}">Cancelar</a>
@@ -59,6 +77,57 @@
 </ul>
 {% else %}
 <p class="text-body-secondary">{{ object.nombre }} no está matriculada en ningún curso.</p>
+{% endif %}
+
+<h2 class="h5 mt-5">Pagos ({{ pagos|length }})</h2>
+{% if pagos %}
+<div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-4">
+        <thead>
+            <tr>
+                <th scope="col" class="text-nowrap">Fecha de pago</th>
+                <th scope="col">Curso</th>
+                <th scope="col">Cubre</th>
+                <th scope="col" class="text-nowrap">Forma de pago</th>
+                <th scope="col" class="text-end">Importe</th>
+                <th scope="col" class="text-center">Recibo</th>
+                <th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pago in pagos %}
+            <tr>
+                <td class="text-nowrap">{{ pago.fecha|date:'d/m/Y' }}</td>
+                <td><a href="{% url 'curso_detalle' pago.curso.pk %}">{{ pago.curso.nombre }}</a></td>
+                <td class="text-nowrap">{% include 'pagos/pago_cubre.html' %}</td>
+                <td>{{ pago.get_forma_pago_display }}</td>
+                <td class="text-end text-nowrap">{{ pago.importe }} €</td>
+                <td class="text-center">
+                    {% if pago.recibo_enviado %}
+                    <i class="bi bi-check-lg text-success" aria-hidden="true" title="Recibo enviado"></i>
+                    <span class="visually-hidden">Recibo enviado</span>
+                    {% else %}
+                    <i class="bi bi-dash text-body-tertiary" aria-hidden="true" title="Recibo pendiente"></i>
+                    <span class="visually-hidden">Recibo pendiente</span>
+                    {% endif %}
+                </td>
+                <td class="text-end">
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'pago_editar' pago.pk %}">Editar</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="fw-semibold">
+                <th scope="row" colspan="4">Total pagado</th>
+                <td class="text-end text-nowrap">{{ total_pagado }} €</td>
+                <td colspan="2"></td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+{% else %}
+<p class="text-body-secondary">{{ object.nombre }} no ha hecho ningún pago.</p>
 {% endif %}
 
 <h2 class="h5 mt-5">Bitácora</h2>

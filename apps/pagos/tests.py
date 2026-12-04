@@ -12,7 +12,7 @@ from apps.clases.models import Alumno, Clase, Curso, DíaSemana, Matrícula, Ses
 from apps.socios.models import Socio
 
 from .context_processors import matrículas_por_pagar
-from .models import FormaPago, Modalidad, Pago, previsión_de_ingresos, sumar_meses
+from .models import FormaPago, Modalidad, Pago, previsión_de_ingresos, resumen_del_mes, sumar_meses
 
 
 class PagoTests(TestCase):
@@ -278,7 +278,8 @@ class PagoTests(TestCase):
         self.client.post(reverse('pago_nuevo'), self.datos())
         pago = Pago.objects.get()
 
-        self.assertContains(self.client.get(reverse('pagos')), reverse('pago_eliminar', args=[pago.pk]))
+        self.assertContains(self.client.get(reverse('pagos'), {'mes': '2026-09'}),
+                            reverse('pago_eliminar', args=[pago.pk]))
 
     def test_eliminar_un_pago_no_se_hace_por_GET(self):
         self.client.post(reverse('pago_nuevo'), self.datos())
@@ -315,7 +316,7 @@ class PagoTests(TestCase):
         self.client.post(reverse('pago_nuevo'), self.datos())
         pago = Pago.objects.get()
 
-        listado = self.client.get(reverse('pagos'))
+        listado = self.client.get(reverse('pagos'), {'mes': '2026-09'})
 
         self.assertContains(listado, reverse('pago_editar', args=[pago.pk]))
         self.assertContains(listado, 'Recibo pendiente')
@@ -335,7 +336,7 @@ class PagoTests(TestCase):
         self.assertEqual(pago.importe, Decimal('50.00'))
         self.assertTrue(pago.recibo_enviado)
         self.assertEqual(pago.registrado_por, self.administrativo)
-        self.assertContains(self.client.get(reverse('pagos')), 'Recibo enviado')
+        self.assertContains(self.client.get(reverse('pagos'), {'mes': '2026-09'}), 'Recibo enviado')
 
     def test_edita_el_pago_de_una_alumna_ya_desmatriculada(self):
         self.client.post(reverse('pago_nuevo'), self.datos())
@@ -353,6 +354,112 @@ class PagoTests(TestCase):
         pago.refresh_from_db()
         self.assertEqual((pago.alumno, pago.curso), (self.alumna, self.curso))
         self.assertTrue(pago.recibo_enviado)
+
+
+class ResumenDelMesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # Los mismos cursos y alumna que en PagoTests.
+        PagoTests.setUpTestData.__func__(cls)
+
+    def setUp(self):
+        self.client.force_login(self.administrativo)
+
+    def pago(self, **campos):
+        return Pago.objects.create(**{
+            'alumno': self.alumna, 'curso': self.curso, 'modalidad': Modalidad.MENSUAL,
+            'desde': datetime.date(2026, 11, 1), 'importe': Decimal('45'),
+            'forma_pago': FormaPago.EFECTIVO, 'fecha': datetime.date(2026, 11, 3),
+            'registrado_por': self.administrativo, **campos})
+
+    def test_suma_por_curso_y_modalidad_lo_que_genera_el_mes(self):
+        self.alumna.cursos.add(self.otro_curso)
+        # Pagado en octubre, pero es de noviembre.
+        self.pago(fecha=datetime.date(2026, 10, 28))
+        self.pago(modalidad=Modalidad.CLASE, importe=Decimal('10'),
+                  desde=datetime.date(2026, 11, 4), fecha=datetime.date(2026, 11, 4))
+        self.pago(curso=self.otro_curso, importe=Decimal('40'))
+        # Pagado en noviembre, pero es de diciembre.
+        self.pago(desde=datetime.date(2026, 12, 1))
+
+        resumen = resumen_del_mes(datetime.date(2026, 11, 1))
+
+        self.assertEqual(resumen['modalidades'], ['Mensual', 'Trimestral', 'Anual', 'Pago único / una clase'])
+        nada = (0, Decimal('0'))
+        self.assertEqual(
+            [(fila['curso'], [(celda['pagos'], celda['importe']) for celda in fila['celdas']], fila['importe'])
+             for fila in resumen['filas']],
+            [(self.curso, [(1, Decimal('45')), nada, nada, (1, Decimal('10'))], Decimal('55')),
+             (self.otro_curso, [(1, Decimal('40')), nada, nada, nada], Decimal('40'))])
+        self.assertEqual([(celda['pagos'], celda['importe']) for celda in resumen['totales']],
+                         [(2, Decimal('85')), nada, nada, (1, Decimal('10'))])
+        self.assertEqual(resumen['importe'], Decimal('95'))
+        # En caja entró lo que se pagó en noviembre, entero y sea del mes que sea.
+        self.assertEqual([(celda['pagos'], celda['importe']) for celda in resumen['ingresado']],
+                         [(2, Decimal('85')), nada, nada, (1, Decimal('10'))])
+        self.assertEqual(resumen['importe_ingresado'], Decimal('95'))
+
+    def test_el_total_ingresado_cuenta_los_pagos_enteros_aunque_cubran_otros_meses(self):
+        self.pago(modalidad=Modalidad.ANUAL, desde=datetime.date(2026, 9, 1), importe=Decimal('400'),
+                  fecha=datetime.date(2026, 8, 20))
+
+        resumen = resumen_del_mes(datetime.date(2026, 8, 1))
+
+        self.assertFalse(resumen['filas'])
+        self.assertEqual([celda['importe'] for celda in resumen['ingresado']],
+                         [Decimal('0'), Decimal('0'), Decimal('400'), Decimal('0')])
+        self.assertEqual(resumen['importe_ingresado'], Decimal('400'))
+        respuesta = self.client.get(reverse('pagos'), {'mes': '2026-08'})
+        self.assertContains(respuesta, 'Total ingresado')
+        self.assertContains(respuesta, '400,00 €')
+
+    def test_reparte_trimestrales_y_anuales_entre_las_clases_que_cubren(self):
+        # Octubre a diciembre: 4 + 4 + 5 miércoles.
+        self.pago(modalidad=Modalidad.TRIMESTRAL, desde=datetime.date(2026, 10, 1),
+                  importe=Decimal('130'), fecha=datetime.date(2026, 10, 2))
+        self.pago(desde=datetime.date(2026, 12, 1))
+
+        resumen = resumen_del_mes(datetime.date(2026, 12, 1))
+
+        self.assertEqual([(celda['pagos'], celda['importe']) for celda in resumen['totales']],
+                         [(1, Decimal('45')), (1, Decimal('50.00')), (0, Decimal('0')), (0, Decimal('0'))])
+        self.assertEqual(resumen['importe'], Decimal('95.00'))
+
+    def test_un_pago_anual_no_cubre_los_meses_sin_curso(self):
+        self.pago(modalidad=Modalidad.ANUAL, desde=datetime.date(2026, 9, 1), importe=Decimal('400'))
+
+        self.assertTrue(resumen_del_mes(datetime.date(2027, 6, 1))['filas'])
+        self.assertFalse(resumen_del_mes(datetime.date(2027, 7, 1))['filas'])
+        self.assertFalse(resumen_del_mes(datetime.date(2026, 8, 1))['filas'])
+
+    def test_la_página_de_pagos_enseña_el_resumen_del_mes_elegido(self):
+        self.pago(importe=Decimal('37.50'))
+
+        respuesta = self.client.get(reverse('pagos'), {'mes': '2026-11'})
+
+        self.assertContains(respuesta, '37,50 €')
+        self.assertEqual(respuesta.context['mes'], datetime.date(2026, 11, 1))
+        self.assertContains(respuesta, 'Resumen de <span class="text-lowercase">noviembre 2026')
+        self.assertContains(respuesta, '?mes=2026-10')
+        self.assertContains(respuesta, '?mes=2026-12')
+
+    def test_el_listado_solo_trae_los_pagos_cobrados_en_el_mes_o_que_lo_cubren(self):
+        cobrado_en_el_mes = self.pago(desde=datetime.date(2026, 12, 1))
+        del_mes_pagado_antes = self.pago(fecha=datetime.date(2026, 10, 28))
+        trimestral = self.pago(modalidad=Modalidad.TRIMESTRAL, desde=datetime.date(2026, 10, 1),
+                               importe=Decimal('130'), fecha=datetime.date(2026, 10, 2))
+        self.pago(desde=datetime.date(2026, 10, 1), fecha=datetime.date(2026, 10, 1))
+
+        respuesta = self.client.get(reverse('pagos'), {'mes': '2026-11'})
+
+        self.assertQuerySetEqual(respuesta.context['object_list'], [cobrado_en_el_mes, del_mes_pagado_antes, trimestral],
+                                 ordered=False)
+
+    def test_sin_mes_o_con_uno_que_no_vale_enseña_el_actual(self):
+        with mock.patch('django.utils.timezone.localdate', return_value=datetime.date(2026, 11, 20)):
+            for parámetros in ({}, {'mes': '2026-13'}, {'mes': 'abc'}):
+                respuesta = self.client.get(reverse('pagos'), parámetros)
+                self.assertEqual(respuesta.context['mes'], datetime.date(2026, 11, 1))
 
 
 class SumarMesesTests(SimpleTestCase):

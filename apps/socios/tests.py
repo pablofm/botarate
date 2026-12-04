@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
@@ -7,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.clases.models import Alumno, Curso, DíaSemana, Matrícula
+from apps.pagos.models import FormaPago, Modalidad, Pago
 
 from .models import MENSAJE_WHATSAPP, Nota, Socio, TipoDocumento
 
@@ -570,6 +572,54 @@ class CursosEnLaFichaTests(TestCase):
         self.assertEqual([respuesta.status_code for respuesta in respuestas], [403, 403, 403])
         socia.refresh_from_db()
         self.assertEqual((socia.nombre, socia.notas.count(), socia.invitada_comunidad), ('Ana Ruiz', 0, False))
+
+    def test_la_ficha_no_deja_tocar_los_consentimientos_legales_y_dice_si_constan(self):
+        self.client.force_login(self.administrativo)
+        Socio.objects.filter(pk=self.socia.pk).update(acepta_tratamiento_datos=True, acepta_inscripción=True)
+
+        respuesta = self.client.get(self.ficha)
+
+        self.assertContains(respuesta, 'Las condiciones legales son obligatorias y la socia las ha aceptado.')
+        for casilla in ('acepta_tratamiento_datos', 'acepta_inscripción'):
+            self.assertNotContains(respuesta, f'name="{casilla}"')
+        self.assertContains(respuesta, 'name="quiere_comunicaciones"')
+
+        # Guardar sin las casillas no las desmarca.
+        self.client.post(self.ficha, {
+            'nombre': 'Ana Ruiz Gil', 'tipo_documento': 'NIF', 'documento': '12345678Z',
+            'teléfono': '600 123 456', 'email': 'ana@example.com'})
+        self.socia.refresh_from_db()
+        self.assertEqual(self.socia.nombre, 'Ana Ruiz Gil')
+        self.assertTrue(self.socia.acepta_tratamiento_datos and self.socia.acepta_inscripción)
+
+        Socio.objects.filter(pk=self.socia.pk).update(acepta_inscripción=False)
+        self.assertContains(self.client.get(self.ficha), 'no consta que la socia las haya aceptado')
+
+    def test_lista_sus_pagos_entre_los_cursos_y_la_bitácora(self):
+        self.client.force_login(self.administrativo)
+        datos = {'alumno': self.socia.alumno, 'modalidad': Modalidad.MENSUAL, 'desde': datetime.date(2026, 10, 1),
+                 'forma_pago': FormaPago.EFECTIVO, 'registrado_por': self.administrativo}
+        Pago.objects.create(curso=self.acrobacia, importe=Decimal('45'), fecha=datetime.date(2026, 10, 2), **datos)
+        Pago.objects.create(curso=self.esgrima, importe=Decimal('30.50'), fecha=datetime.date(2026, 10, 5), **datos)
+        otra = Alumno.objects.create(socio=Socio.objects.create(
+            nombre='Eva Gil', documento='00000000T', teléfono='600 000 000', email='eva@example.com'))
+        otra.cursos.add(self.acrobacia)
+        Pago.objects.create(**{**datos, 'alumno': otra}, curso=self.acrobacia, importe=Decimal('99'),
+                            fecha=datetime.date(2026, 10, 3))
+
+        respuesta = self.client.get(self.ficha)
+
+        self.assertContains(respuesta, 'Pagos (2)')
+        self.assertContains(respuesta, '75,50 €')
+        self.assertNotContains(respuesta, '99,00 €')
+        html = respuesta.content.decode()
+        self.assertLess(html.index('Cursos (2)'), html.index('Pagos (2)'))
+        self.assertLess(html.index('Pagos (2)'), html.index('Bitácora'))
+
+    def test_sin_pagos_lo_dice(self):
+        self.client.force_login(self.administrativo)
+
+        self.assertContains(self.client.get(self.ficha), 'Ana Ruiz no ha hecho ningún pago.')
 
     def test_sin_matrículas_lo_dice(self):
         self.client.force_login(self.administrativo)
